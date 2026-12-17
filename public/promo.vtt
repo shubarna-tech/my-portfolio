@@ -1,0 +1,25 @@
+WEBVTT
+
+00:00:00.160 --> 00:00:04.900
+One payment. Two receipts.
+I start with the delivery logs.
+
+00:00:05.160 --> 00:00:09.900
+Same payment ID.
+A retry sent the email twice.
+
+00:00:10.160 --> 00:00:15.900
+I review the fix with the developer.
+What happens if we replay that request?
+
+00:00:16.160 --> 00:00:22.900
+The pipeline runs the retry test,
+builds the image, and scans it before deployment.
+
+00:00:23.160 --> 00:00:28.900
+Once the checks pass, I roll out the
+new version and check the service.
+
+00:00:29.160 --> 00:00:34.900
+I compare the logs with the error rate.
+This time the retry skips delivery.

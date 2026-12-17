@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software delivery · Shubarna Adhikari</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f5f5f7;color:#1d1d1f;font:16px system-ui,sans-serif}
+main{padding:1rem;width:min(100%,850px,92svh)}
+object{width:100%;display:block;aspect-ratio:1402/1122;pointer-events:none}
+.controls{display:flex;align-items:center;gap:16px;max-width:420px;margin:1rem auto}
+input{min-width:0;flex:1;accent-color:#06c}
+button{background:#06c;color:white;font:inherit;border:none;border-radius:30px;padding:12px 22px;cursor:pointer;min-width:110px}
+button:focus-visible,input:focus-visible{outline:3px solid #339aff;outline-offset:4px}
+@media(prefers-color-scheme:dark){body{background:#171719;color:white}}
+@media(prefers-reduced-motion:reduce){.controls{display:none}}
+</style>
+<main>
+<object type="image/svg+xml" data="devops-hero-animated.svg" aria-label="An animated clay server sends a release to a blue package"><img src="devops-hero.png" width="100%" alt="Clay server and release package"></object>
+<div class="controls"><button type="button">Pause</button><input type="range" aria-label="Animation time in seconds" min="0" max="4.4" step="0.01" value="0"></div>
+</main>
+<script>
+const view=document.querySelector('object'), button=document.querySelector('button'), slider=document.querySelector('input');
+window.addEventListener('load',()=>{
+  const scene=view.contentDocument?.documentElement;
+  if(!scene?.setCurrentTime){button.parentElement.hidden=true;return}
+  const end=Number(slider.max);
+  function update(){
+    const time=Math.min(end,scene.getCurrentTime());
+    slider.value=time;
+    if(time>=end)scene.pauseAnimations();
+    const label=time>=end?'Replay':scene.animationsPaused()?'Play':'Pause';
+    if(button.textContent!==label)button.textContent=label;
+    if(!scene.animationsPaused())requestAnimationFrame(update);
+  }
+  slider.oninput=()=>{scene.pauseAnimations();scene.setCurrentTime(Number(slider.value));update()};
+  button.onclick=()=>{
+    if(scene.animationsPaused()){
+      if(scene.getCurrentTime()>=end)scene.setCurrentTime(0);
+      scene.unpauseAnimations();
+    }else scene.pauseAnimations();
+    update();
+  };
+  update();
+});
+</script>
+</html>
