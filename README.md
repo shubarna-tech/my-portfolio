@@ -28,3 +28,4 @@ Stop the development server before building. Run `npm run build` and serve the g
 ## Cloudflare Pages
 
 Use Node.js 22, branch main, build command npm run build and output directory out. The canonical URL defaults to https://shubarna.com.np. Attach the domain in the Pages project after the first deployment.
+

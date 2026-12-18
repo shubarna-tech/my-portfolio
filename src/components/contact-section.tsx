@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Copy } from "lucide-react";
-import { SITE_CONFIG, email } from "@/data/portfolio";
+import { ArrowUpRight, Check, Copy, Phone } from "lucide-react";
+import {
+  SITE_CONFIG,
+  SOCIAL_LINKS,
+  email,
+  phone,
+  phoneHref,
+} from "@/data/portfolio";
 import { Button } from "@/components/ui/button";
 import { CvPreview } from "@/components/cv-preview";
 
@@ -59,7 +65,7 @@ export function ContactSection() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4 min-[900px]:col-span-5 min-[900px]:col-start-8">
-          <div className="min-w-0 max-w-full">
+          <div className="flex flex-col gap-2 min-w-0 max-w-full">
             <a
               href={`mailto:${email}`}
               className="inline-flex min-h-11 max-w-full items-center gap-2 text-[clamp(1rem,4.5vw,1.375rem)] font-semibold text-foreground underline decoration-border-strong underline-offset-6 transition-colors duration-150 hover:text-primary hover:decoration-primary"
@@ -67,6 +73,34 @@ export function ContactSection() {
               <span className="min-w-0 [overflow-wrap:anywhere]">{email}</span>
               <ArrowUpRight className="size-5 shrink-0 text-primary" aria-hidden="true" />
             </a>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium text-muted-foreground">
+              <a
+                href={phoneHref}
+                className="inline-flex min-h-9 items-center gap-1.5 text-foreground no-underline transition-colors hover:text-primary"
+              >
+                <Phone className="size-4 text-primary" aria-hidden="true" />
+                <span>{phone}</span>
+              </a>
+              <a
+                href={SOCIAL_LINKS.linkedin}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1 text-foreground no-underline transition-colors hover:text-primary"
+              >
+                <span>LinkedIn</span>
+                <ArrowUpRight className="size-3.5 text-primary" aria-hidden="true" />
+              </a>
+              <a
+                href={SOCIAL_LINKS.github}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1 text-foreground no-underline transition-colors hover:text-primary"
+              >
+                <span>GitHub</span>
+                <ArrowUpRight className="size-3.5 text-primary" aria-hidden="true" />
+              </a>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">

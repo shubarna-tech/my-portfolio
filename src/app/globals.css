@@ -30,7 +30,10 @@
   --radius: 0.75rem;
 
   /* Header glass */
-  --header-bg: rgba(255, 255, 255, 0.88);
+  --header-bg: #faf8f3;
+  --header-glass: rgba(250, 248, 243, 0.70);
+  --header-glint: rgba(255, 255, 255, 0.26);
+  --header-edge: rgba(255, 255, 255, 0.62);
 
   /* Claymorphism light tokens */
   --clay-stage: #f4f1ea;
@@ -73,7 +76,10 @@
   --input: rgba(244, 242, 236, 0.20);
   --ring: #ec6d49;
 
-  --header-bg: rgba(18, 19, 22, 0.88);
+  --header-bg: #16181d;
+  --header-glass: rgba(22, 24, 29, 0.76);
+  --header-glint: rgba(255, 255, 255, 0.06);
+  --header-edge: rgba(255, 255, 255, 0.14);
 
   --clay-stage: #1a1c22;
   --clay-stage-edge: #23262f;
@@ -290,7 +296,28 @@
    ============================================================================ */
 :root{--action-ink:#201e1b;--action-paper:white;--sky:#fffaf0;--container-gutter:clamp(1rem,4.5vw,4.5rem);--container-max:1360px}
 :root[data-theme=dark]{--action-ink:#f9f8f5;--action-paper:#171a21;--sky:#171c28}
-.mast{background:var(--header-bg);backdrop-filter:blur(16px)}
+.mast {
+  background: var(--header-bg);
+}
+
+@supports ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .mast {
+      background: linear-gradient(180deg, var(--header-glint), transparent), var(--header-glass);
+      -webkit-backdrop-filter: blur(8px) saturate(125%);
+      backdrop-filter: blur(8px) saturate(125%);
+    }
+  }
+}
+
+.mast::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 var(--header-edge);
+  pointer-events: none;
+  content: "";
+}
 .site-header,.content-width{width:min(100% - (var(--container-gutter) * 2),var(--container-max));margin-inline:auto}
 .site-header{height:50px;display:flex;justify-content:space-between;align-items:center;padding-inline:10px;background:none;backdrop-filter:none}
 .site-header>a{padding:0}
@@ -440,6 +467,7 @@
 #work h2,
 #about h2,
 #toolkit h2,
+#notes h2,
 .contact-block h2 {
   font-size: clamp(2.25rem, 4vw, 3.75rem);
   font-weight: 680;

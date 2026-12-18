@@ -1,5 +1,12 @@
 export const email = "shubarnaadhikari4@gmail.com";
+export const phone = "+977 9867373215";
+export const phoneHref = "tel:+9779867373215";
 export const resume = "/Shubarna_Adhikari_cv.pdf";
+
+export const SOCIAL_LINKS = {
+  github: "https://github.com/shubarna-tech?tab=repositories",
+  linkedin: "https://www.linkedin.com/in/shubarna-adhikari-894760272",
+} as const;
 
 export interface ToolkitTask {
   readonly id:

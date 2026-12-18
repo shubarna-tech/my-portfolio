@@ -1,23 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
-import Image from "next/image";
 import { useAvatarHandoff, useIsCoarsePointer } from "@/lib/avatar-handoff";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
-const COMPANION_WIDTH = 44;
-const COMPANION_HEIGHT = 82;
-const OFFSET_X = 18;
+const COMPANION_WIDTH = 52;
+const COMPANION_HEIGHT = 56;
+const OFFSET_X = 20;
 const OFFSET_Y = 18;
 const EDGE_MARGIN = 12;
 const DAMPING_RATE = 14;
 const OPACITY_RATE = 18;
-const SCALE_HIDDEN = 0.84;
+const SCALE_HIDDEN = 0.82;
 const SCALE_VISIBLE = 1;
 const POSITION_EPSILON = 0.15;
 const OPACITY_EPSILON = 0.005;
 const SCALE_EPSILON = 0.002;
-const WALK_SPEED_THRESHOLD = 0.35;
+
+const IT_QUIPS = [
+  "it's always DNS",
+  "works on my machine",
+  "no Friday deploys",
+  "200 OK (for now)",
+  "sudo !!",
+  "have u tried reboot?",
+  "checking logs...",
+  "who pushed to main?",
+] as const;
 
 const OPEN_OVERLAY_SELECTOR =
   '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"]), [aria-modal="true"]:not([data-state="closed"]), dialog[open]';
@@ -84,10 +93,11 @@ export function AvatarCompanion() {
   const isDisabled = !isClient || reducedMotion || coarsePointer;
 
   const companionRef = useRef<HTMLDivElement | null>(null);
-  const spriteRef = useRef<HTMLDivElement | null>(null);
-  const walkImgRef = useRef<HTMLImageElement | null>(null);
-  const fixImgRef = useRef<HTMLImageElement | null>(null);
-  const shadowRef = useRef<HTMLSpanElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const leftPupilRef = useRef<SVGCircleElement | null>(null);
+  const rightPupilRef = useRef<SVGCircleElement | null>(null);
+  const ledRef = useRef<SVGCircleElement | null>(null);
+  const quipRef = useRef<HTMLSpanElement | null>(null);
   const handoffRef = useRef(handoff);
   const ensureLoopRef = useRef<(() => void) | null>(null);
 
@@ -123,9 +133,12 @@ export function AvatarCompanion() {
     let currentY = EDGE_MARGIN;
     let currentOpacity = 0;
     let currentScale = SCALE_HIDDEN;
-    let facingSign = -1; // -1 faces right (avatar-walk naturally faces left)
-    let walkPhase = 0;
-    let walkBlend = 0;
+    let bobPhase = 0;
+    let tiltDeg = 0;
+    let pupilX = 0;
+    let pupilY = 0;
+    let quipIndex = 0;
+    let wasFast = false;
     let rafId: number | null = null;
     let lastFrameTime = 0;
 
@@ -133,22 +146,14 @@ export function AvatarCompanion() {
       element.style.transform = `translate3d(${currentX.toFixed(2)}px, ${currentY.toFixed(2)}px, 0) scale(${currentScale.toFixed(4)})`;
       element.style.opacity = currentOpacity.toFixed(4);
 
-      const sprite = spriteRef.current;
-      if (sprite) {
-        const bobY = -Math.abs(Math.sin(walkPhase)) * 4.5 * walkBlend;
-        const tiltDeg = Math.sin(walkPhase) * 4.5 * walkBlend;
-        sprite.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) scaleX(${String(facingSign)}) rotate(${tiltDeg.toFixed(2)}deg)`;
+      if (bodyRef.current) {
+        const bobY = Math.sin(bobPhase) * 2.5;
+        bodyRef.current.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) rotate(${tiltDeg.toFixed(2)}deg)`;
       }
-      if (walkImgRef.current && fixImgRef.current) {
-        // These are different silhouettes. Crossfading produces a double
-        // image whenever the pointer changes speed.
-        const walking = walkBlend >= 0.5;
-        walkImgRef.current.style.opacity = walking ? "1" : "0";
-        fixImgRef.current.style.opacity = walking ? "0" : "1";
-      }
-      if (shadowRef.current) {
-        const shadowScale = 1 - Math.abs(Math.sin(walkPhase)) * 0.2 * walkBlend;
-        shadowRef.current.style.transform = `scaleX(${shadowScale.toFixed(3)})`;
+      if (leftPupilRef.current && rightPupilRef.current) {
+        const tx = `translate(${pupilX.toFixed(2)}px, ${pupilY.toFixed(2)}px)`;
+        leftPupilRef.current.style.transform = tx;
+        rightPupilRef.current.style.transform = tx;
       }
     };
 
@@ -183,7 +188,6 @@ export function AvatarCompanion() {
         viewportHeight,
       );
 
-      // Snap position before revealing from parked/hidden state so it never flies in from (0, 0).
       if (shouldShow && currentOpacity < 0.01) {
         currentX = target.x;
         currentY = target.y;
@@ -201,16 +205,37 @@ export function AvatarCompanion() {
       const dy = currentY - prevY;
       const speed = Math.hypot(dx, dy);
 
-      if (Math.abs(dx) > 0.25) {
-        facingSign = dx > 0 ? -1 : 1;
+      // Expressive tracking eyes look toward the cursor / movement vector
+      const lookX = Math.max(-2.4, Math.min(2.4, (pointerX - currentX) * 0.05));
+      const lookY = Math.max(-2.0, Math.min(2.0, (pointerY - currentY) * 0.05));
+      pupilX += (lookX - pupilX) * Math.min(1, dt * 18);
+      pupilY += (lookY - pupilY) * Math.min(1, dt * 18);
+
+      const targetTilt = Math.max(-10, Math.min(10, dx * 0.85));
+      tiltDeg += (targetTilt - tiltDeg) * Math.min(1, dt * 14);
+
+      if (speed > 0.35) {
+        bobPhase += dt * 14;
+      } else {
+        bobPhase = 0;
       }
 
-      const isWalking = shouldShow && speed > WALK_SPEED_THRESHOLD;
-      if (isWalking) {
-        walkPhase += dt * Math.min(20, 12 + speed * 0.35);
+      // Funny panic LED & rotating IT quip when zooming across screen
+      const isFast = speed > 14;
+      if (isFast !== wasFast) {
+        wasFast = isFast;
+        if (ledRef.current) {
+          ledRef.current.setAttribute("fill", isFast ? "#c9411b" : "#3f8d65");
+        }
+        if (quipRef.current) {
+          if (isFast) {
+            quipRef.current.textContent = "502?! WAIT!";
+          } else {
+            quipIndex = (quipIndex + 1) % IT_QUIPS.length;
+            quipRef.current.textContent = IT_QUIPS[quipIndex] ?? "200 OK";
+          }
+        }
       }
-      const targetWalkBlend = isWalking ? 1 : 0;
-      walkBlend += (targetWalkBlend - walkBlend) * Math.min(1, dt * 10);
 
       const targetOpacity = shouldShow ? 1 : 0;
       const targetScale = shouldShow ? SCALE_VISIBLE : SCALE_HIDDEN;
@@ -221,7 +246,7 @@ export function AvatarCompanion() {
         !shouldShow ||
         (Math.abs(target.x - currentX) < POSITION_EPSILON &&
           Math.abs(target.y - currentY) < POSITION_EPSILON &&
-          walkBlend < 0.01);
+          Math.abs(tiltDeg) < 0.15);
       const visSettled =
         Math.abs(targetOpacity - currentOpacity) < OPACITY_EPSILON &&
         Math.abs(targetScale - currentScale) < SCALE_EPSILON;
@@ -231,7 +256,8 @@ export function AvatarCompanion() {
           currentX = target.x;
           currentY = target.y;
         }
-        walkBlend = 0;
+        tiltDeg = 0;
+        bobPhase = 0;
         currentOpacity = targetOpacity;
         currentScale = targetScale;
         applyVisualState();
@@ -245,7 +271,7 @@ export function AvatarCompanion() {
     };
 
     const ensureLoop = () => {
-      if (docHidden || (!isCompanionActive() && currentOpacity === 0)) {
+      if (docHidden) {
         return;
       }
       if (rafId === null) {
@@ -364,43 +390,83 @@ export function AvatarCompanion() {
       data-handoff={handoff}
       aria-hidden="true"
       style={COMPANION_STATIC_STYLE}
-      className="flex flex-col items-center justify-end opacity-0"
+      className="flex flex-col items-center opacity-0"
     >
+      {/* Tiny funny IT server-buddy with live tracking eyes */}
       <div
-        ref={spriteRef}
-        className="relative h-[76px] w-[40px]"
-        style={{ willChange: "transform", transformOrigin: "50% 94%" }}
+        ref={bodyRef}
+        className="relative flex size-10 items-center justify-center"
+        style={{ willChange: "transform" }}
       >
-        <Image
-          ref={walkImgRef}
-          src="/avatar-walk.png"
-          alt=""
-          width={122}
-          height={320}
-          draggable={false}
-          style={{ opacity: 0 }}
-          className="absolute inset-0 h-full w-full select-none object-contain object-bottom"
-        />
-        <Image
-          ref={fixImgRef}
-          src="/avatar-fix.png"
-          alt=""
-          width={156}
-          height={320}
-          draggable={false}
-          style={{ opacity: 1 }}
-          className="absolute inset-0 h-full w-full select-none object-contain object-bottom"
-        />
+        <svg viewBox="0 0 44 44" className="size-10 overflow-visible">
+          {/* Tiny antenna */}
+          <line
+            x1="22"
+            y1="8"
+            x2="22"
+            y2="3"
+            stroke="var(--border-strong)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <circle ref={ledRef} cx="22" cy="3" r="2.6" fill="#3f8d65" />
+          {/* Matte clay server body */}
+          <rect
+            x="5"
+            y="8"
+            width="34"
+            height="28"
+            rx="9"
+            fill="var(--card)"
+            stroke="var(--border-strong)"
+            strokeWidth="1.6"
+          />
+          {/* Visor screen */}
+          <rect
+            x="9"
+            y="12"
+            width="26"
+            height="14"
+            rx="5"
+            fill="var(--foreground)"
+          />
+          {/* Expressive googly eyes tracking cursor */}
+          <circle cx="17" cy="19" r="3.6" fill="#ffffff" />
+          <circle cx="27" cy="19" r="3.6" fill="#ffffff" />
+          <circle
+            ref={leftPupilRef}
+            cx="17"
+            cy="19"
+            r="1.7"
+            fill="#18181b"
+          />
+          <circle
+            ref={rightPupilRef}
+            cx="27"
+            cy="19"
+            r="1.7"
+            fill="#18181b"
+          />
+          {/* Rack vent grill smile */}
+          <line
+            x1="15"
+            y1="31"
+            x2="29"
+            y2="31"
+            stroke="var(--primary)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
       </div>
+
+      {/* Tiny funny IT status pill */}
       <span
-        ref={shadowRef}
-        className="-mt-1 h-1.5 w-7 rounded-full"
-        style={{
-          willChange: "transform",
-          background:
-            "radial-gradient(ellipse at center, rgba(24, 20, 16, 0.32) 0%, rgba(24, 20, 16, 0) 72%)",
-        }}
-      />
+        ref={quipRef}
+        className="mt-0.5 whitespace-nowrap rounded-full border border-border-strong bg-card/95 px-2 py-0.5 font-mono text-[9.5px] font-semibold leading-none text-foreground shadow-xs"
+      >
+        it&apos;s always DNS
+      </span>
     </div>
   );
 }

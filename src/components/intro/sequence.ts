@@ -6,13 +6,13 @@ export const OPENING_HOLD_END = 0.19;
 export const FIRST_INCIDENT_START = 0.19;
 export const OPENING_EXIT_END = 0.24;
 
-export const CLOSING_ENTER_START = 0.84;
-export const CLOSING_ENTER_END = 0.865;
-export const CLOSING_EXIT_START = 0.905;
-export const CLOSING_EXIT_END = 0.93;
+export const CLOSING_ENTER_START = 0.81;
+export const CLOSING_ENTER_END = 0.835;
+export const CLOSING_EXIT_START = 0.89;
+export const CLOSING_EXIT_END = 0.915;
 
-export const SIGNATURE_START = 0.93;
-export const SIGNATURE_END = 0.955;
+export const SIGNATURE_START = 0.915;
+export const SIGNATURE_END = 0.94;
 
 export const OPENING_COPY = {
   title: "Failure leaves clues.",

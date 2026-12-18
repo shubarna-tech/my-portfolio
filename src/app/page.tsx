@@ -9,6 +9,7 @@ import { WorkStories } from "@/components/work-stories";
 import { AboutWorkspace } from "@/components/about-workspace";
 import { ToolkitSection } from "@/components/toolkit-section";
 import { CommandGameSection } from "@/components/command-game-section";
+import { DevOpsNotesSection } from "@/components/devops-notes-section";
 import { TestimonialsSection } from "@/components/testimonials";
 import { FunFactsSection } from "@/components/fun-facts";
 import { ContactSection } from "@/components/contact-section";
@@ -92,6 +93,7 @@ export default function HomePage() {
 
       <ToolkitSection />
       <CommandGameSection />
+      <DevOpsNotesSection />
       <TestimonialsSection />
       <FunFactsSection />
       <ContactSection />

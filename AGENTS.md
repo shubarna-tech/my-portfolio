@@ -4,6 +4,15 @@
 
 Read [GAME-DESIGN.md](GAME-DESIGN.md) before editing the debugging game. Build a visual, tap-first Guided mode with a short practice mission and an optional Ops terminal mode using the same incident state. Start with the stuck delivery tutorial, then implement all three launch cases. Verify recovery gates, beginner discovery, keyboard and touch controls, and leave `http://localhost:3000/#play` available for Shubarna's personal playtest.
 
+## DevOps engineer assignment
+
+- Own the GitHub Actions pipeline in [portfolio-ci.yml](.github/workflows/portfolio-ci.yml) and the Cloudflare deployment for `shubarna.com.np`. Maintain the type, lint, production export, and browser checks in CI.
+- Configure automatic production deployments from GitHub repository `shubarna-tech/my-portfolio`, branch `main`, to the existing Cloudflare Pages project serving `shubarna.com.np`. Check the current Git integration and branch controls first. Use Node.js 22, build command `npm run build`, and output directory `out` for the Next.js static export.
+- Use a single production deployment path. Prefer the existing Cloudflare Pages GitHub integration. If project access or GitHub authorization blocks setup, ask Shubarna to complete the relevant dashboard step. Preserve the live domain and DNS during setup.
+- For an authorized release, review the changes that will go public, confirm the target repository and branch, and monitor the CI run and Cloudflare deployment for the released commit.
+- Verify the live site over HTTPS and smoke-test the homepage, navigation, and CV link. Report the commit, workflow run, deployment status, and any failed checks.
+- Keep deployment credentials in GitHub or Cloudflare secret storage. If a release fails, diagnose the failure, identify the last known-good deployment, and coordinate any production rollback with Shubarna.
+
 ## Antigravity avatar feature
 
 Use the existing portfolio design in `DESIGN.md` and the frontend verification workflow in `.agents/skills/frontend-portfolio/SKILL.md`. Preserve current work in the tree, including the intro card handoff fix and the removal of the chapter rail and Skip intro controls.
