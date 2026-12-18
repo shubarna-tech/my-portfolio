@@ -1,46 +1,59 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import Image from "next/image";
+import { motion } from "motion/react";
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
+  Cpu,
   FileText,
+  FolderArchive,
+  Globe,
+  HardDrive,
   Lightbulb,
+  Lock,
   Play,
   RotateCcw,
   Server,
+  ShieldAlert,
+  ShieldCheck,
   Terminal,
+  Trophy,
   Wrench,
 } from "lucide-react";
-import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import {
   INCIDENT_SCENARIOS,
-  matchShellCommand,
   type IncidentScenario,
-  type LiveMetricSpec,
-  type ShellCommandAction,
+  type MissionId,
 } from "@/data/command-game";
+import {
+  buildDeterministicSeries,
+  computeMissionScore,
+  createAllInitialSessions,
+  getScenarioById,
+  reduceMissionState,
+  sampleMetricDeterministic,
+  type GameMode,
+  type IncidentPhase,
+  type MissionAction,
+  type MissionSessionState,
+} from "@/lib/command-game-engine";
+import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { cn } from "@/lib/utils";
 
-interface TerminalEntry {
-  readonly id: number;
-  readonly command: string;
-  readonly output: readonly string[];
-  readonly tone: "neutral" | "success" | "error";
-}
-
-interface ScenarioSession {
-  readonly resolved: boolean;
-  readonly elapsedSec: number;
-  readonly clues: string[];
-  readonly logEntries: TerminalEntry[];
-  readonly series: Record<string, number[]>;
-  readonly showHint: boolean;
-}
-
 const HISTORY_LEN = 18;
+const BEST_SCORE_STORAGE_KEY = "oncall_best_scores_v1";
 
 function subscribeVisibility(onChange: () => void): () => void {
   document.addEventListener("visibilitychange", onChange);
@@ -55,42 +68,6 @@ function getVisibilitySnapshot(): boolean {
 
 function getVisibilityServerSnapshot(): boolean {
   return true;
-}
-
-function sampleMetric(
-  spec: LiveMetricSpec,
-  resolved: boolean,
-  tick: number,
-  seed: number
-): number {
-  const [min, max] = resolved ? spec.healthyRange : spec.brokenRange;
-  if (min === max) return min;
-  const span = max - min;
-
-  if (!resolved && spec.pattern === "sawtooth") {
-    const cycle = (tick + seed) % 6;
-    return Math.round(min + (cycle / 5) * span);
-  }
-  if (!resolved && spec.pattern === "pegged") {
-    return Math.round(min + (((tick + seed) % 2) * span));
-  }
-  const wave = (Math.sin((tick + seed) * 1.15) + 1) / 2;
-  return Math.round(min + wave * span);
-}
-
-function buildInitialSeries(
-  scenario: IncidentScenario,
-  resolved: boolean
-): Record<string, number[]> {
-  const map: Record<string, number[]> = {};
-  scenario.metrics.forEach((metric, mIdx) => {
-    const pts: number[] = [];
-    for (let i = 0; i < HISTORY_LEN; i += 1) {
-      pts.push(sampleMetric(metric, resolved, i, mIdx * 3));
-    }
-    map[metric.id] = pts;
-  });
-  return map;
 }
 
 const Sparkline = memo(function Sparkline({
@@ -124,7 +101,7 @@ const Sparkline = memo(function Sparkline({
     tone === "critical"
       ? "stroke-primary"
       : tone === "warn"
-        ? "stroke-amber-600 dark:stroke-amber-400"
+        ? "stroke-amber-700 dark:stroke-amber-400"
         : "stroke-[#15803d] dark:stroke-[#4ade80]";
   const fillClass =
     tone === "critical"
@@ -177,6 +154,960 @@ const TELEMETRY_TABS: readonly {
   { id: "services", label: "Services", Icon: Server },
 ];
 
+interface RootGameState {
+  readonly mode: GameMode;
+  readonly activeMissionId: MissionId;
+  readonly sessions: Record<MissionId, MissionSessionState>;
+}
+
+type RootGameAction =
+  | { readonly type: "SET_MODE"; readonly mode: GameMode }
+  | { readonly type: "SELECT_MISSION"; readonly missionId: MissionId }
+  | {
+      readonly type: "MISSION_ACTION";
+      readonly missionId: MissionId;
+      readonly action: MissionAction;
+    };
+
+function createRootInitialState(): RootGameState {
+  return {
+    mode: "guided",
+    activeMissionId: INCIDENT_SCENARIOS[0].id,
+    sessions: createAllInitialSessions(),
+  };
+}
+
+function rootGameReducer(
+  state: RootGameState,
+  action: RootGameAction
+): RootGameState {
+  switch (action.type) {
+    case "SET_MODE":
+      return { ...state, mode: action.mode };
+    case "SELECT_MISSION":
+      return { ...state, activeMissionId: action.missionId };
+    case "MISSION_ACTION": {
+      const targetScenario = getScenarioById(action.missionId);
+      const currentSession = state.sessions[action.missionId];
+      const nextSession = reduceMissionState(
+        targetScenario,
+        currentSession,
+        action.action
+      );
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.missionId]: nextSession,
+        },
+      };
+    }
+  }
+}
+
+function getPhaseLabel(phase: IncidentPhase): {
+  readonly symbol: string;
+  readonly label: string;
+} {
+  switch (phase) {
+    case "alert":
+      return { symbol: "!", label: "Alert" };
+    case "investigating":
+      return { symbol: "?", label: "Investigating" };
+    case "verifying":
+      return { symbol: "~", label: "Verifying" };
+    case "resolved":
+      return { symbol: "✓", label: "Resolved" };
+  }
+}
+
+function nodeToneClasses(
+  tone: "ok" | "warn" | "critical",
+  selected: boolean
+): string {
+  const base =
+    tone === "critical"
+      ? "border-primary/50 bg-accent/55 hover:border-primary"
+      : tone === "warn"
+        ? "border-amber-600/45 bg-amber-500/10 hover:border-amber-600 dark:border-amber-400/45"
+        : "border-[#15803d]/40 bg-[#15803d]/10 hover:border-[#15803d] dark:border-[#4ade80]/35 dark:bg-[#4ade80]/10";
+
+  return cn(
+    base,
+    selected &&
+      "ring-2 ring-primary ring-offset-2 ring-offset-surface-elevated"
+  );
+}
+
+function NodeIcon({ nodeId }: { nodeId: string }) {
+  switch (nodeId) {
+    case "visitor":
+    case "ingress":
+      return <Globe className="size-4 shrink-0" aria-hidden="true" />;
+    case "gateway":
+      return <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />;
+    case "system-files":
+    case "app-data":
+      return <FolderArchive className="size-4 shrink-0" aria-hidden="true" />;
+    case "runaway-logs":
+      return <HardDrive className="size-4 shrink-0" aria-hidden="true" />;
+    case "log-collector":
+      return <FileText className="size-4 shrink-0" aria-hidden="true" />;
+    case "memory-headroom":
+      return <Cpu className="size-4 shrink-0" aria-hidden="true" />;
+    default:
+      return <Server className="size-4 shrink-0" aria-hidden="true" />;
+  }
+}
+
+function MissionServiceRoom({
+  scenario,
+  session,
+  isInteractive,
+  animatePacket,
+  stabilityStep,
+  onInspectNode,
+}: {
+  scenario: IncidentScenario;
+  session: MissionSessionState;
+  isInteractive: boolean;
+  animatePacket: boolean;
+  stabilityStep: number;
+  onInspectNode: (nodeId: string) => void;
+}) {
+  const isFixed =
+    session.phase === "verifying" || session.phase === "resolved";
+  const isResolved = session.phase === "resolved";
+
+  if (scenario.id === "stuck-delivery-502") {
+    const matchedPort8081 = session.appliedFixId === "fix-match-gateway";
+    const deliveryTested =
+      session.passedGateIds.includes("test-delivery") || isResolved;
+    const appPortLabel = isFixed
+      ? matchedPort8081
+        ? "Door :8081"
+        : "Door :8080"
+      : "Door :8081";
+    const gatewayPortLabel = isFixed
+      ? matchedPort8081
+        ? "Door :8081"
+        : "Door :8080"
+      : "Expects :8080";
+
+    return (
+      <div
+        data-room="stuck-delivery"
+        className="flex flex-col gap-4 rounded-xl border border-border bg-surface-subtle/75 p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Service room · Request path
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 font-mono text-xs text-muted-foreground">
+            <Cpu className="size-3.5 text-[#15803d] dark:text-[#4ade80]" aria-hidden="true" />
+            <span>{scenario.distractorNote}</span>
+          </span>
+        </div>
+
+        {/* Visual SVG packet corridor */}
+        <div className="rounded-lg border border-border bg-surface-elevated px-3 py-2.5 sm:px-5">
+          <div className="mx-auto w-full max-w-[420px]">
+            <div className="mb-1 flex items-center justify-between gap-2 font-mono text-xs font-semibold text-muted-foreground">
+              <span>Visitor</span>
+              <span className="text-center">Gateway ({gatewayPortLabel})</span>
+              <span className="text-right">App ({appPortLabel})</span>
+            </div>
+            <svg
+              viewBox="0 0 420 44"
+              className="h-11 w-full max-w-full overflow-visible"
+            role="img"
+            aria-label={
+              deliveryTested
+                ? "Packet path: test delivery travels smoothly from Visitor through Gateway to App (200 OK)"
+                : isFixed
+                  ? "Packet path: door numbers match, ready for test delivery from Visitor through Gateway to App"
+                  : "Packet path: request travels from Visitor to Gateway and stops before App due to door mismatch"
+            }
+          >
+            {/* Visitor -> Gateway line (healthy) */}
+            <line
+              x1="28"
+              y1="22"
+              x2="196"
+              y2="22"
+              className="stroke-[#15803d] dark:stroke-[#4ade80]"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            />
+
+            {/* Gateway -> App line */}
+            {isFixed ? (
+              <line
+                x1="224"
+                y1="22"
+                x2="392"
+                y2="22"
+                className="stroke-[#15803d] dark:stroke-[#4ade80]"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+            ) : (
+              <>
+                <line
+                  x1="224"
+                  y1="22"
+                  x2="296"
+                  y2="22"
+                  className="stroke-primary"
+                  strokeWidth="3.5"
+                  strokeDasharray="6 6"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="328"
+                  y1="22"
+                  x2="392"
+                  y2="22"
+                  className="stroke-border-strong"
+                  strokeWidth="3"
+                  strokeDasharray="4 6"
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx="312"
+                  cy="22"
+                  r="11"
+                  className="fill-accent stroke-primary"
+                  strokeWidth="2.5"
+                />
+                <text
+                  x="312"
+                  y="26"
+                  textAnchor="middle"
+                  className="fill-accent-foreground font-mono text-[12px] font-bold"
+                >
+                  !
+                </text>
+              </>
+            )}
+
+            {/* Endpoints */}
+            <circle
+              cx="28"
+              cy="22"
+              r="10"
+              className="fill-surface-subtle stroke-[#15803d] dark:stroke-[#4ade80]"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="210"
+              cy="22"
+              r="10"
+              className="fill-surface-subtle stroke-[#15803d] dark:stroke-[#4ade80]"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="392"
+              cy="22"
+              r="10"
+              className={
+                isFixed
+                  ? "fill-surface-subtle stroke-[#15803d] dark:stroke-[#4ade80]"
+                  : "fill-accent stroke-primary"
+              }
+              strokeWidth="2.5"
+            />
+
+            {/* Animated or static packet */}
+            {deliveryTested ? (
+              <motion.g
+                initial={{ x: animatePacket ? 28 : 392 }}
+                animate={
+                  animatePacket ? { x: [28, 210, 392] } : { x: 392 }
+                }
+                transition={
+                  animatePacket
+                    ? { duration: 1.4, repeat: Infinity, repeatDelay: 0.9, ease: "easeInOut" }
+                    : { duration: 0 }
+                }
+              >
+                <rect
+                  x="-15"
+                  y="11"
+                  width="30"
+                  height="22"
+                  rx="7"
+                  className="fill-[#15803d] dark:fill-[#4ade80]"
+                />
+                <text
+                  x="0"
+                  y="26"
+                  textAnchor="middle"
+                  className="fill-white font-mono text-[11px] font-bold dark:fill-[#121316]"
+                >
+                  OK
+                </text>
+              </motion.g>
+            ) : isFixed ? (
+              <g transform="translate(210, 22)">
+                <rect
+                  x="-16"
+                  y="-11"
+                  width="32"
+                  height="22"
+                  rx="7"
+                  className="fill-[#15803d] dark:fill-[#4ade80]"
+                />
+                <text
+                  x="0"
+                  y="4"
+                  textAnchor="middle"
+                  className="fill-white font-mono text-[11px] font-bold dark:fill-[#121316]"
+                >
+                  GO
+                </text>
+              </g>
+            ) : (
+              <motion.g
+                initial={{ x: animatePacket ? 28 : 278 }}
+                animate={
+                  animatePacket ? { x: [28, 210, 278] } : { x: 278 }
+                }
+                transition={
+                  animatePacket
+                    ? { duration: 1.5, repeat: Infinity, repeatDelay: 0.7, ease: "easeOut" }
+                    : { duration: 0 }
+                }
+              >
+                <rect
+                  x="-17"
+                  y="11"
+                  width="34"
+                  height="22"
+                  rx="7"
+                  className="fill-primary"
+                />
+                <text
+                  x="0"
+                  y="26"
+                  textAnchor="middle"
+                  className="fill-primary-foreground font-mono text-[11px] font-bold"
+                >
+                  502
+                </text>
+              </motion.g>
+            )}
+          </svg>
+          </div>
+        </div>
+
+        {/* Interactive Node Cards */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {scenario.roomNodes.map((node) => {
+            const discovered = session.discoveredNodeIds.includes(node.id);
+            const selected = session.selectedNodeId === node.id;
+            const hintTarget =
+              session.hintLevel === 2 && scenario.hintTargetNodeId === node.id;
+
+            const tone = isFixed
+              ? "ok"
+              : node.brokenTone;
+
+            const badgeText = isResolved
+              ? node.resolvedStatusLabel
+              : isFixed
+                ? node.fixedStatusLabel
+                : node.brokenStatusLabel;
+
+            return (
+              <button
+                key={node.id}
+                type="button"
+                data-room-node={node.id}
+                data-discovered={discovered ? "true" : "false"}
+                aria-pressed={selected}
+                onClick={() => {
+                  onInspectNode(node.id);
+                }}
+                className={cn(
+                  "flex min-h-16 flex-col items-start justify-between gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated",
+                  nodeToneClasses(tone, selected || hintTarget),
+                  !isInteractive &&
+                    node.id === "app" &&
+                    "ring-2 ring-primary/65 ring-offset-2 ring-offset-surface-subtle"
+                )}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <NodeIcon nodeId={node.id} />
+                    <span>{node.plainLabel}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold",
+                      tone === "critical"
+                        ? "bg-primary text-primary-foreground"
+                        : tone === "warn"
+                          ? "bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                          : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
+                    )}
+                  >
+                    <span aria-hidden="true">
+                      {tone === "critical" ? "!" : tone === "warn" ? "~" : "✓"}
+                    </span>
+                    <span>{badgeText}</span>
+                  </span>
+                </div>
+
+                <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono">{node.techLabel}</span>
+                  <span className="font-semibold text-foreground">
+                    {discovered ? "Checked ✓" : "Tap to check"}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (scenario.id === "disk-full-99") {
+    const diskPercent = isFixed ? 38 : 99;
+    const logTestSent =
+      session.passedGateIds.includes("send-test-log") || isResolved;
+
+    return (
+      <div
+        data-room="storage-cabinet"
+        className="flex flex-col gap-4 rounded-xl border border-border bg-surface-subtle/75 p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Storage cabinet · /dev/vda1 (80 GB)
+          </span>
+          <span
+            data-disk-usage={String(diskPercent)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold",
+              isFixed
+                ? "border-[#15803d]/40 bg-[#15803d]/10 text-[#166534] dark:border-[#4ade80]/40 dark:text-[#4ade80]"
+                : "border-primary/45 bg-accent text-accent-foreground"
+            )}
+          >
+            <span aria-hidden="true">{isFixed ? "✓" : "!"}</span>
+            <span>
+              {isFixed
+                ? "38% used · 49.6 GB free"
+                : "99% full · 420 MB free"}
+            </span>
+          </span>
+        </div>
+
+        {/* Visual Storage Capacity Meter */}
+        <div className="rounded-lg border border-border bg-surface-elevated p-3">
+          <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-muted-foreground">
+            <span>Cabinet space used</span>
+            <span className="font-mono tabular-nums text-foreground">
+              {String(diskPercent)}% / 100%
+            </span>
+          </div>
+          <div
+            className="h-3.5 w-full overflow-hidden rounded-full bg-surface-subtle ring-1 ring-border"
+            aria-hidden="true"
+          >
+            <div
+              className={cn(
+                "h-full w-full origin-left transition-transform duration-300 ease-out",
+                isFixed
+                  ? "bg-[#15803d] dark:bg-[#4ade80]"
+                  : "bg-primary"
+              )}
+              style={{
+                transform: `translate3d(0, 0, 0) scaleX(${String(diskPercent / 100)})`,
+                willChange: "transform",
+              }}
+            />
+          </div>
+        </div>
+
+        {/* 4 Tappable Compartments */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {scenario.roomNodes.map((node) => {
+            const discovered = session.discoveredNodeIds.includes(node.id);
+            const selected = session.selectedNodeId === node.id;
+            const hintTarget =
+              session.hintLevel === 2 && scenario.hintTargetNodeId === node.id;
+
+            const tone = isFixed ? "ok" : node.brokenTone;
+            const badgeText =
+              node.id === "log-collector" && logTestSent
+                ? "Receiving ✓"
+                : isResolved
+                  ? node.resolvedStatusLabel
+                  : isFixed
+                    ? node.fixedStatusLabel
+                    : node.brokenStatusLabel;
+
+            const fillPct =
+              node.id === "system-files"
+                ? 18
+                : node.id === "app-data"
+                  ? 20
+                  : node.id === "runaway-logs"
+                    ? isFixed
+                      ? 8
+                      : 92
+                    : logTestSent
+                      ? 100
+                      : isFixed
+                        ? 65
+                        : 12;
+
+            return (
+              <button
+                key={node.id}
+                type="button"
+                data-room-node={node.id}
+                data-discovered={discovered ? "true" : "false"}
+                aria-pressed={selected}
+                onClick={() => {
+                  onInspectNode(node.id);
+                }}
+                className={cn(
+                  "flex min-h-24 flex-col justify-between gap-2.5 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated",
+                  nodeToneClasses(tone, selected || hintTarget),
+                  !isInteractive &&
+                    node.id === "runaway-logs" &&
+                    "ring-2 ring-primary/65 ring-offset-2 ring-offset-surface-subtle"
+                )}
+              >
+                <div className="flex w-full items-start justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <NodeIcon nodeId={node.id} />
+                    <span>{node.plainLabel}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold",
+                      tone === "critical"
+                        ? "bg-primary text-primary-foreground"
+                        : tone === "warn"
+                          ? "bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                          : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
+                    )}
+                  >
+                    <span aria-hidden="true">
+                      {tone === "critical" ? "!" : tone === "warn" ? "~" : "✓"}
+                    </span>
+                    <span>{badgeText}</span>
+                  </span>
+                </div>
+
+                {/* Compartment mini fill bar */}
+                <div
+                  className="h-2 w-full overflow-hidden rounded-full bg-surface-elevated ring-1 ring-border/70"
+                  aria-hidden="true"
+                >
+                  <div
+                    className={cn(
+                      "h-full w-full origin-left transition-transform duration-300 ease-out",
+                      tone === "critical"
+                        ? "bg-primary"
+                        : tone === "warn"
+                          ? "bg-amber-600 dark:bg-amber-400"
+                          : "bg-[#15803d] dark:bg-[#4ade80]"
+                    )}
+                    style={{
+                      transform: `translate3d(0, 0, 0) scaleX(${String(fillPct / 100)})`,
+                    }}
+                  />
+                </div>
+
+                <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono">
+                    {node.id === "runaway-logs" && isFixed
+                      ? "/var/log · 1.2GB"
+                      : node.techLabel}
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {discovered ? "Checked ✓" : "Tap"}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // Mission 3: Memory Meter + Restarting App
+  const raisedCap = session.appliedFixId === "fix-memory-limit";
+  const capLabel = raisedCap ? "1 GiB cap (42% used)" : "256 MiB cap";
+
+  return (
+    <div
+      data-room="memory-meter"
+      className="flex flex-col gap-4 rounded-xl border border-border bg-surface-subtle/75 p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Memory room · App vs. Host headroom
+        </span>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold",
+            isFixed
+              ? "border-[#15803d]/40 bg-[#15803d]/10 text-[#166534] dark:border-[#4ade80]/40 dark:text-[#4ade80]"
+              : "border-primary/45 bg-accent text-accent-foreground"
+          )}
+        >
+          <span aria-hidden="true">{isFixed ? "✓" : "!"}</span>
+          <span>
+            {isFixed
+              ? `${capLabel} · 0 restarts`
+              : "98% of 256 MiB cap · Exit 137 loop"}
+          </span>
+        </span>
+      </div>
+
+      {/* Sawtooth vs Steady Memory SVG */}
+      <div className="rounded-lg border border-border bg-surface-elevated p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-foreground">
+            {isFixed
+              ? "App memory line (steady below ceiling)"
+              : "App memory sawtooth (hits 256 MiB cap and crashes)"}
+          </span>
+          <span className="font-mono text-muted-foreground">
+            Host RAM free: {raisedCap ? "4.1 GiB" : "4.8 GiB"} / 8.0 GiB
+          </span>
+        </div>
+
+        <svg
+          viewBox="0 0 600 92"
+          className="h-20 w-full max-w-full overflow-visible"
+          role="img"
+          aria-label={
+            isFixed
+              ? "Steady green memory usage line comfortably below the container memory limit"
+              : "Sawtooth memory usage hitting the 256 MiB ceiling repeatedly and crashing with Out Of Memory"
+          }
+        >
+          {/* Ceiling line */}
+          <line
+            x1="12"
+            y1="20"
+            x2="588"
+            y2="20"
+            className="stroke-border-strong"
+            strokeWidth="1.5"
+            strokeDasharray="6 4"
+          />
+          <text
+            x="588"
+            y="14"
+            textAnchor="end"
+            className="fill-muted-foreground font-mono text-[10px] font-semibold"
+          >
+            Limit: {raisedCap ? "1 GiB" : "256 MiB"}
+          </text>
+
+          {isFixed ? (
+            <polyline
+              fill="none"
+              points="16,58 96,54 176,56 256,55 336,54 416,56 496,55 584,54"
+              className="stroke-[#15803d] dark:stroke-[#4ade80]"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <>
+              <polyline
+                fill="none"
+                points="16,74 140,22 145,76 280,22 285,76 420,22 425,76 555,22 560,76"
+                className="stroke-primary"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {[140, 280, 420, 555].map((cx) => (
+                <circle
+                  key={cx}
+                  cx={cx}
+                  cy="22"
+                  r="4.5"
+                  className="fill-primary"
+                />
+              ))}
+            </>
+          )}
+        </svg>
+
+        {stabilityStep > 0 && !isResolved ? (
+          <div className="mt-2 flex items-center gap-2 rounded-md border border-[#15803d]/35 bg-[#15803d]/10 px-2.5 py-1.5 font-mono text-xs text-[#166534] dark:border-[#4ade80]/35 dark:text-[#4ade80]">
+            <span>Stability watch: check {String(stabilityStep)} / 3 steady…</span>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 3 Interactive Nodes */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {scenario.roomNodes.map((node) => {
+          const discovered = session.discoveredNodeIds.includes(node.id);
+          const selected = session.selectedNodeId === node.id;
+          const hintTarget =
+            session.hintLevel === 2 && scenario.hintTargetNodeId === node.id;
+
+          const tone = isFixed ? "ok" : node.brokenTone;
+          const badgeText = isResolved
+            ? node.resolvedStatusLabel
+            : isFixed
+              ? node.fixedStatusLabel
+              : node.brokenStatusLabel;
+
+          return (
+            <button
+              key={node.id}
+              type="button"
+              data-room-node={node.id}
+              data-discovered={discovered ? "true" : "false"}
+              aria-pressed={selected}
+              onClick={() => {
+                onInspectNode(node.id);
+              }}
+              className={cn(
+                "flex min-h-16 flex-col items-start justify-between gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated",
+                nodeToneClasses(tone, selected || hintTarget),
+                !isInteractive &&
+                  node.id === "app-restarting" &&
+                  "ring-2 ring-primary/65 ring-offset-2 ring-offset-surface-subtle"
+              )}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <NodeIcon nodeId={node.id} />
+                  <span>{node.plainLabel}</span>
+                </span>
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold",
+                    tone === "critical"
+                      ? "bg-primary text-primary-foreground"
+                      : tone === "warn"
+                        ? "bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                        : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
+                  )}
+                >
+                  <span aria-hidden="true">
+                    {tone === "critical" ? "!" : tone === "warn" ? "~" : "✓"}
+                  </span>
+                  <span>{badgeText}</span>
+                </span>
+              </div>
+
+              <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="font-mono">
+                  {node.id === "memory-headroom" && raisedCap
+                    ? "1 GiB cap / 4.1 GiB free"
+                    : node.id === "app-restarting" && isFixed
+                      ? "api · 0 restarts"
+                      : node.techLabel}
+                </span>
+                <span className="font-semibold text-foreground">
+                  {discovered ? "Checked ✓" : "Tap to check"}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DebriefCard({
+  scenario,
+  session,
+  mode,
+  bestScore,
+  hasNextMission,
+  onReplay,
+  onNextMission,
+  onOpenOpsMode,
+}: {
+  scenario: IncidentScenario;
+  session: MissionSessionState;
+  mode: GameMode;
+  bestScore: number;
+  hasNextMission: boolean;
+  onReplay: () => void;
+  onNextMission: () => void;
+  onOpenOpsMode: () => void;
+}) {
+  const score = computeMissionScore(scenario, session);
+  const chosenRepair = scenario.repairActions.find(
+    (r) => r.id === session.appliedFixId
+  );
+
+  return (
+    <div
+      data-debrief={scenario.id}
+      className="flex flex-col gap-5 rounded-2xl border border-[#15803d]/40 bg-[#15803d]/10 p-5 sm:p-6 dark:border-[#4ade80]/35 dark:bg-[#4ade80]/10"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#15803d]/45 bg-[#15803d] px-3 py-1 text-xs font-semibold text-white dark:border-[#4ade80]/45 dark:bg-[#4ade80] dark:text-[#121316]">
+            <CheckCircle2 className="size-3.5" aria-hidden="true" />
+            <span>{scenario.debrief.badgeLabel}</span>
+          </div>
+          <h3 className="m-0 mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            {mode === "guided" ? scenario.plainTitle : scenario.title} — Handover
+          </h3>
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5">
+          <Trophy
+            className="size-4 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <div className="flex flex-col">
+            <span
+              data-score-total={String(score.total)}
+              className="font-mono text-sm font-bold tabular-nums text-foreground"
+            >
+              {String(score.total)} / 100 pts
+            </span>
+            <span className="font-mono text-xs text-muted-foreground">
+              Best: {String(Math.max(bestScore, score.total))} / 100
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 100-point rubric breakdown */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg border border-border bg-surface-elevated p-2.5 font-mono text-xs">
+          <div className="text-muted-foreground">Verified recovery</div>
+          <div className="mt-0.5 font-semibold text-foreground">
+            {String(score.verifiedRestoration)} / 40
+          </div>
+        </div>
+        <div className="rounded-lg border border-border bg-surface-elevated p-2.5 font-mono text-xs">
+          <div className="text-muted-foreground">Required evidence</div>
+          <div className="mt-0.5 font-semibold text-foreground">
+            {String(score.requiredEvidence)} / 30
+          </div>
+        </div>
+        <div className="rounded-lg border border-border bg-surface-elevated p-2.5 font-mono text-xs">
+          <div className="text-muted-foreground">Safe repair</div>
+          <div className="mt-0.5 font-semibold text-foreground">
+            {String(score.safeRepair)} / 20
+          </div>
+        </div>
+        <div className="rounded-lg border border-border bg-surface-elevated p-2.5 font-mono text-xs">
+          <div className="text-muted-foreground">No hints</div>
+          <div className="mt-0.5 font-semibold text-foreground">
+            {String(score.noHints)} / 10
+          </div>
+        </div>
+      </div>
+
+      {/* Handover facts */}
+      <dl className="m-0 grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface-elevated p-4 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Root cause
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {scenario.debrief.rootCause}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            User impact
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {scenario.debrief.userImpact}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Evidence used ({String(score.evidenceCollectedCount)}/
+            {String(score.evidenceTargetCount)} key)
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {session.clueSummaries.length > 0
+              ? session.clueSummaries
+                  .map((c) => (mode === "guided" ? c.plain : c.ops))
+                  .join(" ")
+              : "Resolved without inspecting nodes first."}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Repair applied
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {chosenRepair?.debriefRepairText ?? "Applied verified fix."}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Verification
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {scenario.debrief.verificationSummary}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Prevention idea
+          </dt>
+          <dd className="m-0 mt-1 text-foreground">
+            {scenario.debrief.preventionIdea}
+          </dd>
+        </div>
+      </dl>
+
+      {/* Actions */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onNextMission}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+        >
+          <span>{hasNextMission ? "Next mission" : "Back to Mission 1"}</span>
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onReplay}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+        >
+          <RotateCcw className="size-4" aria-hidden="true" />
+          <span>Replay</span>
+        </button>
+
+        {mode === "guided" ? (
+          <button
+            type="button"
+            onClick={onOpenOpsMode}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border-strong bg-surface-subtle px-4 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+          >
+            <Terminal className="size-4 text-primary" aria-hidden="true" />
+            <span>Open Ops mode</span>
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function CommandGameSection() {
   const reducedMotion = usePrefersReducedMotion();
   const isPageVisible = useSyncExternalStore(
@@ -185,71 +1116,106 @@ export function CommandGameSection() {
     getVisibilityServerSnapshot
   );
 
-  const [scenarioIdx, setScenarioIdx] = useState(0);
-  const [telemetryTab, setTelemetryTab] = useState<TelemetryTab>("metrics");
-  const [shiftActive, setShiftActive] = useState(false);
-  const [isInView, setIsInView] = useState(true);
-  const [resolved, setResolved] = useState(false);
-  const [sloBudget, setSloBudget] = useState(100);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [solvedTimes, setSolvedTimes] = useState<Record<string, number>>({});
-  const [shiftFinished, setShiftFinished] = useState(false);
-
-  const [clues, setClues] = useState<string[]>([]);
-  const [logEntries, setLogEntries] = useState<TerminalEntry[]>([]);
-  const [inputValue, setInputValue] = useState("");
-  const [showHint, setShowHint] = useState(false);
-
-  const scenario = INCIDENT_SCENARIOS[scenarioIdx] ?? INCIDENT_SCENARIOS[0];
-  const solvedCount = Object.keys(solvedTimes).length;
-  const totalTimeSec = Object.values(solvedTimes).reduce((sum, sec) => sum + sec, 0);
-
-  const [series, setSeries] = useState<Record<string, number[]>>(() =>
-    buildInitialSeries(scenario, false)
+  const [game, dispatch] = useReducer(
+    rootGameReducer,
+    undefined,
+    createRootInitialState
   );
 
+  const [telemetryTab, setTelemetryTab] = useState<TelemetryTab>("metrics");
+  const [showOpsHint, setShowOpsHint] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const [isInView, setIsInView] = useState(true);
+  const [tickCount, setTickCount] = useState(HISTORY_LEN);
+  const [bestScores, setBestScores] = useState<Partial<Record<MissionId, number>>>({});
+  const [stabilityWatch, setStabilityWatch] = useState<{
+    readonly active: boolean;
+    readonly step: number;
+  }>({ active: false, step: 0 });
+
+  const scenario = getScenarioById(game.activeMissionId);
+  const session = game.sessions[scenario.id];
+  const isHealthy =
+    session.phase === "verifying" || session.phase === "resolved";
+  const scenarioIdx = INCIDENT_SCENARIOS.findIndex((s) => s.id === scenario.id);
+  const hasNextMission = scenarioIdx >= 0 && scenarioIdx + 1 < INCIDENT_SCENARIOS.length;
+
   const sectionRef = useRef<HTMLElement | null>(null);
-  const tickRef = useRef(HISTORY_LEN);
-  const sessionsRef = useRef<Map<string, ScenarioSession>>(new Map());
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const commandHistoryRef = useRef<string[]>([]);
   const historyCursorRef = useRef(-1);
-  const entryCounterRef = useRef(1);
-  const scenarioStartSloRef = useRef(100);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const logBoxRef = useRef<HTMLDivElement | null>(null);
-  const nextBtnRef = useRef<HTMLButtonElement | null>(null);
-  const restartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const stabilityTimersRef = useRef<number[]>([]);
+  const activeContextRef = useRef<{ missionId: MissionId; version: number }>({
+    missionId: scenario.id,
+    version: session.version,
+  });
   const tabRefs = useRef<Record<TelemetryTab, HTMLButtonElement | null>>({
     metrics: null,
     logs: null,
     services: null,
   });
 
-  const handleTabKeyDown = (
-    event: React.KeyboardEvent<HTMLButtonElement>,
-    index: number
-  ) => {
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") {
-      nextIndex = (index + 1) % TELEMETRY_TABS.length;
-    } else if (event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + TELEMETRY_TABS.length) % TELEMETRY_TABS.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = TELEMETRY_TABS.length - 1;
+  useEffect(() => {
+    activeContextRef.current = {
+      missionId: scenario.id,
+      version: session.version,
+    };
+  }, [scenario.id, session.version]);
+
+  // Hydrate local best scores safely in useEffect (zero SSR mismatch)
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== "object" || parsed === null) return;
+      const clean: Partial<Record<MissionId, number>> = {};
+      for (const s of INCIDENT_SCENARIOS) {
+        const val = (parsed as Record<string, unknown>)[s.id];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          clean[s.id] = val;
+        }
+      }
+      setBestScores(clean);
+    } catch {
+      // Ignore storage access errors
     }
+  }, []);
 
-    if (nextIndex === null) return;
-    const nextTab = TELEMETRY_TABS[nextIndex];
-    if (!nextTab) return;
+  // Save best score whenever a mission reaches resolved
+  useEffect(() => {
+    if (session.phase !== "resolved") return;
+    const score = computeMissionScore(scenario, session).total;
+    setBestScores((prev) => {
+      const existing = prev[scenario.id] ?? 0;
+      if (score <= existing) return prev;
+      const next = { ...prev, [scenario.id]: score };
+      try {
+        window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, [scenario, session]);
 
-    event.preventDefault();
-    setTelemetryTab(nextTab.id);
-    tabRefs.current[nextTab.id]?.focus();
+  const clearStabilityTimers = () => {
+    for (const id of stabilityTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    stabilityTimersRef.current = [];
+    setStabilityWatch({ active: false, step: 0 });
   };
 
-  // Pause live ticker cleanly when #play is offscreen
+  useEffect(() => {
+    return () => {
+      for (const id of stabilityTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
+
+  // Pause telemetry and SVG packet loops when section is offscreen
   useEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
@@ -267,254 +1233,152 @@ export function CommandGameSection() {
     };
   }, []);
 
-  // Live Grafana metric ticker + SLO drain while shift is active and visible
+  // Deterministic Ops telemetry ticker — paused in Guided mode, offscreen, hidden tab, or reduced motion
   useEffect(() => {
-    if (!shiftActive || shiftFinished || !isInView || !isPageVisible) return;
+    if (
+      game.mode !== "ops" ||
+      !isInView ||
+      !isPageVisible ||
+      reducedMotion ||
+      session.phase === "resolved"
+    ) {
+      return;
+    }
 
-    const intervalMs = reducedMotion ? 2200 : 1100;
     const id = window.setInterval(() => {
-      const nextTick = tickRef.current + 1;
-      tickRef.current = nextTick;
-      setSeries((prev) => {
-        const next: Record<string, number[]> = {};
-        scenario.metrics.forEach((metric, mIdx) => {
-          const arr = prev[metric.id] ?? [];
-          const nextVal = sampleMetric(metric, resolved, nextTick, mIdx * 3);
-          next[metric.id] = [...arr.slice(-(HISTORY_LEN - 1)), nextVal];
-        });
-        return next;
-      });
-
-      if (!resolved) {
-        setElapsedSec((prev) => prev + 1);
-        setSloBudget((prev) => Math.max(0, prev - 1));
-      }
-    }, intervalMs);
+      setTickCount((prev) => prev + 1);
+    }, 1200);
 
     return () => {
       window.clearInterval(id);
     };
-  }, [shiftActive, shiftFinished, isInView, isPageVisible, resolved, scenario, reducedMotion]);
+  }, [game.mode, isInView, isPageVisible, reducedMotion, session.phase]);
 
-  // Auto-scroll shell output synchronously before paint to avoid 1-frame jump
-  useLayoutEffect(() => {
-    const el = logBoxRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [logEntries]);
-
-  const saveCurrentSession = () => {
-    sessionsRef.current.set(scenario.id, {
-      resolved,
-      elapsedSec,
-      clues,
-      logEntries,
-      series,
-      showHint,
+  const series = (() => {
+    const base = buildDeterministicSeries(scenario, isHealthy, HISTORY_LEN);
+    if (tickCount <= HISTORY_LEN) return base;
+    const offset = tickCount - HISTORY_LEN;
+    const updated: Record<string, number[]> = {};
+    scenario.metrics.forEach((metric, mIdx) => {
+      const pts: number[] = [];
+      for (let i = 0; i < HISTORY_LEN; i += 1) {
+        pts.push(
+          sampleMetricDeterministic(metric, isHealthy, i + offset, mIdx * 3)
+        );
+      }
+      updated[metric.id] = pts;
     });
-  };
+    return updated;
+  })();
 
-  const loadScenario = (index: number, keepShiftActive: boolean) => {
-    const nextScenario = INCIDENT_SCENARIOS[index] ?? INCIDENT_SCENARIOS[0];
-    const saved = sessionsRef.current.get(nextScenario.id);
-
-    setScenarioIdx(index);
+  const handleMissionSelect = (missionId: MissionId) => {
+    if (missionId === scenario.id) return;
+    clearStabilityTimers();
     setInputValue("");
+    setShowOpsHint(false);
     historyCursorRef.current = -1;
-    tickRef.current = HISTORY_LEN;
-    setShiftActive(keepShiftActive);
-    setShiftFinished(false);
-
-    if (saved) {
-      setResolved(saved.resolved);
-      setElapsedSec(saved.elapsedSec);
-      setClues(saved.clues);
-      setLogEntries(saved.logEntries);
-      setShowHint(saved.showHint);
-      setSeries(saved.series);
-      return;
-    }
-
-    setResolved(false);
-    setElapsedSec(0);
-    setClues([]);
-    setLogEntries([]);
-    setShowHint(false);
-    setSeries(buildInitialSeries(nextScenario, false));
+    dispatch({ type: "SELECT_MISSION", missionId });
   };
 
-  const resetCurrentIncident = () => {
-    sessionsRef.current.delete(scenario.id);
-    setSolvedTimes((prev) => {
-      if (!(scenario.id in prev)) return prev;
-      return Object.fromEntries(
-        Object.entries(prev).filter(([id]) => id !== scenario.id)
-      );
-    });
-    setResolved(false);
-    setElapsedSec(0);
-    setSloBudget(scenarioStartSloRef.current);
-    setClues([]);
+  const handleResetMission = () => {
+    clearStabilityTimers();
     setInputValue("");
+    setShowOpsHint(false);
     historyCursorRef.current = -1;
-    setShowHint(false);
-    tickRef.current = HISTORY_LEN;
-    setSeries(buildInitialSeries(scenario, false));
-    const id = entryCounterRef.current;
-    entryCounterRef.current += 1;
-    setLogEntries([
-      {
-        id,
-        command: "reset",
-        output: [
-          `Incident ${scenario.code} reset on ${scenario.host}.`,
-          "Metrics, clues, and terminal state restored to initial alert.",
-        ],
-        tone: "neutral",
-      },
-    ]);
-    window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
+    dispatch({
+      type: "MISSION_ACTION",
+      missionId: scenario.id,
+      action: { type: "RESET" },
     });
   };
 
-  const startFreshShift = () => {
-    sessionsRef.current.clear();
-    commandHistoryRef.current = [];
-    historyCursorRef.current = -1;
-    scenarioStartSloRef.current = 100;
-    setSloBudget(100);
-    setSolvedTimes({});
-    loadScenario(0, true);
-    window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-  };
+  const triggerPassGate = (gateId: string) => {
+    if (
+      scenario.id === "oom-restart-loop" &&
+      gateId === "stability-watch" &&
+      session.phase === "verifying" &&
+      !session.passedGateIds.includes(gateId) &&
+      !reducedMotion
+    ) {
+      if (stabilityWatch.active) return;
+      clearStabilityTimers();
+      const targetMission = scenario.id;
+      const targetVersion = session.version;
+      setStabilityWatch({ active: true, step: 1 });
 
-  const appendEntry = (
-    command: string,
-    output: readonly string[],
-    tone: TerminalEntry["tone"]
-  ) => {
-    const id = entryCounterRef.current;
-    entryCounterRef.current += 1;
-    setLogEntries((prev) => [...prev.slice(-7), { id, command, output, tone }]);
-  };
-
-  const runCommand = (rawCommand: string, directAction?: ShellCommandAction) => {
-    const trimmed = rawCommand.trim();
-    if (!trimmed || shiftFinished) return;
-
-    if (!directAction) {
-      const history = commandHistoryRef.current;
-      if (history[history.length - 1] !== trimmed) {
-        history.push(trimmed);
-        if (history.length > 30) {
-          history.shift();
+      const t1 = window.setTimeout(() => {
+        if (
+          activeContextRef.current.missionId !== targetMission ||
+          activeContextRef.current.version !== targetVersion
+        ) {
+          return;
         }
-      }
-      historyCursorRef.current = -1;
-    }
+        setStabilityWatch({ active: true, step: 2 });
+      }, 220);
 
-    const normalized = trimmed.toLowerCase();
-    if (!directAction && normalized === "reset") {
-      resetCurrentIncident();
-      return;
-    }
-    if (!directAction && normalized === "clear") {
-      setInputValue("");
-      setLogEntries([]);
-      return;
-    }
-    if (!directAction && normalized === "help") {
-      setInputValue("");
-      const inspectList = scenario.commands
-        .filter((c) => c.kind === "inspect")
-        .map((c) => c.command)
-        .join(" | ");
-      appendEntry(
-        trimmed,
-        [
-          `Inspect commands: ${inspectList}`,
-          "Shell built-ins: help | clear | reset",
-          "Apply the right fix command below once you identify the root cause.",
-        ],
-        "neutral"
-      );
-      return;
-    }
+      const t2 = window.setTimeout(() => {
+        if (
+          activeContextRef.current.missionId !== targetMission ||
+          activeContextRef.current.version !== targetVersion
+        ) {
+          return;
+        }
+        setStabilityWatch({ active: true, step: 3 });
+      }, 440);
 
-    if (resolved) return;
-
-    if (!shiftActive) {
-      setShiftActive(true);
-    }
-
-    const matched = directAction ?? matchShellCommand(trimmed, scenario);
-    setInputValue("");
-
-    if (!matched) {
-      appendEntry(
-        trimmed,
-        [
-          `bash: "${trimmed}" did not match an expected diagnostic or fix on ${scenario.host}.`,
-          "Tip: Try an Inspect or Remediate command below, or type help.",
-        ],
-        "error"
-      );
-      return;
-    }
-
-    if (matched.kind === "inspect") {
-      appendEntry(trimmed, matched.output, "neutral");
-      const clueText = matched.clue;
-      if (clueText && !clues.includes(clueText)) {
-        setClues((prev) => [...prev, clueText]);
-      }
-      return;
-    }
-
-    if (matched.isSolution) {
-      const durationSec = Math.max(1, elapsedSec);
-      appendEntry(trimmed, matched.output, "success");
-      setResolved(true);
-      setSolvedTimes((prev) =>
-        scenario.id in prev ? prev : { ...prev, [scenario.id]: durationSec }
-      );
-      // Immediately push healthy values into Grafana charts so recovery is felt right away
-      const nextTick = tickRef.current + 1;
-      tickRef.current = nextTick;
-      setSeries((prev) => {
-        const next: Record<string, number[]> = {};
-        scenario.metrics.forEach((metric, mIdx) => {
-          const arr = prev[metric.id] ?? [];
-          const healthyVal = sampleMetric(metric, true, nextTick, mIdx * 3);
-          next[metric.id] = [...arr.slice(-(HISTORY_LEN - 1)), healthyVal];
+      const t3 = window.setTimeout(() => {
+        if (
+          activeContextRef.current.missionId !== targetMission ||
+          activeContextRef.current.version !== targetVersion
+        ) {
+          return;
+        }
+        setStabilityWatch({ active: false, step: 0 });
+        dispatch({
+          type: "MISSION_ACTION",
+          missionId: targetMission,
+          action: { type: "PASS_GATE", gateId },
         });
-        return next;
-      });
-      window.requestAnimationFrame(() => {
-        nextBtnRef.current?.focus();
-      });
+      }, 650);
+
+      stabilityTimersRef.current = [t1, t2, t3];
       return;
     }
 
-    // Wrong remediation
-    setSloBudget((prev) => Math.max(0, prev - 10));
-    appendEntry(
-      trimmed,
-      [
-        ...matched.output,
-        matched.wrongFixReason ?? "Metrics are still firing (-10% SLO budget).",
-      ],
-      "error"
-    );
+    dispatch({
+      type: "MISSION_ACTION",
+      missionId: scenario.id,
+      action: { type: "PASS_GATE", gateId },
+    });
   };
 
-  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
+  const handleTypedCommandSubmit = (
+    event: React.SyntheticEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    runCommand(inputValue);
+    const trimmed = inputValue.trim();
+    if (!trimmed) return;
+
+    const history = commandHistoryRef.current;
+    if (history[history.length - 1] !== trimmed) {
+      history.push(trimmed);
+      if (history.length > 30) {
+        history.shift();
+      }
+    }
+    historyCursorRef.current = -1;
+    setInputValue("");
+
+    if (trimmed.toLowerCase() === "reset") {
+      handleResetMission();
+      return;
+    }
+
+    dispatch({
+      type: "MISSION_ACTION",
+      missionId: scenario.id,
+      action: { type: "RUN_TYPED_COMMAND", rawCommand: trimmed },
+    });
   };
 
   const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -543,24 +1407,38 @@ export function CommandGameSection() {
     }
   };
 
-  const handleNextIncident = () => {
-    saveCurrentSession();
-    if (scenarioIdx + 1 >= INCIDENT_SCENARIOS.length) {
-      setShiftFinished(true);
-      window.requestAnimationFrame(() => {
-        restartBtnRef.current?.focus();
-      });
-      return;
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % TELEMETRY_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + TELEMETRY_TABS.length) % TELEMETRY_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TELEMETRY_TABS.length - 1;
     }
-    scenarioStartSloRef.current = sloBudget;
-    loadScenario(scenarioIdx + 1, true);
-    window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
+
+    if (nextIndex === null) return;
+    const nextTab = TELEMETRY_TABS[nextIndex];
+    if (!nextTab) return;
+
+    event.preventDefault();
+    setTelemetryTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
   };
 
-  const inspectCommands = scenario.commands.filter((c) => c.kind === "inspect");
-  const fixCommands = scenario.commands.filter((c) => c.kind === "fix");
+  const phaseMeta = getPhaseLabel(session.phase);
+  const selectedNode = scenario.roomNodes.find(
+    (node) => node.id === session.selectedNodeId
+  );
+  const solvedMissionsCount = INCIDENT_SCENARIOS.filter(
+    (item) => game.sessions[item.id].phase === "resolved"
+  ).length;
+  const animateVisuals = !reducedMotion && isInView && isPageVisible;
 
   return (
     <section
@@ -571,163 +1449,574 @@ export function CommandGameSection() {
       className="scroll-mt-24 outline-none"
     >
       <div className="content-width">
+        {/* Section Heading & Mission Selector */}
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-xl">
             <p className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent-foreground">
-              Playable incident sim
+              On Call · Interactive mission
             </p>
             <h2
               id="play-heading"
               className="m-0 text-[clamp(2.25rem,4vw,3.75rem)] font-[680] leading-[1.08] tracking-[-0.055em] text-balance text-foreground"
             >
-              Debug a live <em>outage.</em>
+              Debug a live <em>incident.</em>
             </h2>
             <p className="mt-4 mb-0 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
-              Read the live Grafana metrics, run Linux or Docker commands to find
-              the root cause, and recover the service before the SLO budget runs
-              dry.
+              {game.mode === "guided"
+                ? "Tap through the room to find what stopped working, apply a safe fix, and test the recovery."
+                : "Inspect host telemetry, read Loki logs, run diagnostic commands, and verify both recovery checks."}
             </p>
           </div>
 
-          {/* Scenario selector pills */}
           <div
             role="group"
-            aria-label="Choose production incident"
-            className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-border bg-surface-subtle p-1"
+            aria-label="Choose mission"
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-surface-subtle p-1.5"
           >
-            {INCIDENT_SCENARIOS.map((item, idx) => {
-              const active = !shiftFinished && idx === scenarioIdx;
+            {INCIDENT_SCENARIOS.map((item) => {
+              const active = item.id === scenario.id;
+              const done = game.sessions[item.id].phase === "resolved";
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (!shiftFinished && idx === scenarioIdx) return;
-                    if (!shiftFinished) {
-                      saveCurrentSession();
-                    }
-                    scenarioStartSloRef.current = sloBudget;
-                    loadScenario(idx, shiftActive);
-                  }}
+                  data-mission-tab={item.id}
                   aria-pressed={active}
+                  onClick={() => {
+                    handleMissionSelect(item.id);
+                  }}
                   className={cn(
-                    "min-h-10 rounded-full px-3.5 font-mono text-xs font-semibold transition-colors",
+                    "inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated",
                     active
                       ? "bg-surface-elevated text-foreground shadow-xs ring-1 ring-border-strong"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  {item.code}
+                  <span>{item.shortTabLabel}</span>
+                  {done ? (
+                    <span
+                      aria-label="completed"
+                      className="inline-flex items-center text-[#15803d] dark:text-[#4ade80]"
+                    >
+                      <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="mt-10 overflow-hidden rounded-2xl border border-border bg-surface-elevated/80 shadow-sm">
-          {/* Top HUD: Incident status, SLO budget bar, MTTR */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-subtle/75 px-4 py-3 sm:px-6">
-            <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
+        {/* Main Card */}
+        <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface-elevated/90 shadow-sm">
+          {/* Card Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-subtle/80 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <span
+                data-phase={session.phase}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold",
-                  resolved || shiftFinished
+                  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono font-semibold",
+                  session.phase === "resolved"
                     ? "border-[#15803d]/40 bg-[#15803d]/10 text-[#166534] dark:border-[#4ade80]/40 dark:bg-[#4ade80]/10 dark:text-[#4ade80]"
-                    : "border-primary/45 bg-accent text-accent-foreground"
+                    : session.phase === "verifying"
+                      ? "border-amber-600/40 bg-amber-500/15 text-amber-900 dark:border-amber-400/40 dark:text-amber-300"
+                      : "border-primary/45 bg-accent text-accent-foreground"
                 )}
               >
-                {resolved || shiftFinished ? (
+                {session.phase === "resolved" ? (
                   <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                ) : session.phase === "verifying" ? (
+                  <ShieldCheck className="size-3.5" aria-hidden="true" />
                 ) : (
                   <AlertTriangle className="size-3.5" aria-hidden="true" />
                 )}
-                {shiftFinished
-                  ? "SHIFT COMPLETE"
-                  : resolved
-                    ? "HEALTHY"
-                    : "ALERT FIRING"}
+                <span aria-hidden="true">{phaseMeta.symbol}</span>
+                <span>{phaseMeta.label}</span>
               </span>
+
               <span className="font-semibold text-foreground">
-                {scenario.code} · {scenario.host}
+                {scenario.numberLabel} ·{" "}
+                {game.mode === "guided" ? scenario.plainTitle : scenario.title}
               </span>
+              {game.mode === "ops" ? (
+                <span className="font-mono text-muted-foreground">
+                  ({scenario.host})
+                </span>
+              ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-muted-foreground">SLO Budget</span>
-                <div
-                  className="h-2 w-20 overflow-hidden rounded-full bg-border"
-                  aria-hidden="true"
+            <div className="flex flex-wrap items-center gap-2">
+              {solvedMissionsCount > 0 ? (
+                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
+                  {String(solvedMissionsCount)}/{String(INCIDENT_SCENARIOS.length)}{" "}
+                  done
+                </span>
+              ) : null}
+
+              {/* Guided / Ops Mode Switch */}
+              <div
+                role="group"
+                aria-label="View mode"
+                className="inline-flex items-center rounded-xl border border-border bg-surface-elevated p-0.5"
+              >
+                <button
+                  type="button"
+                  data-mode-btn="guided"
+                  aria-pressed={game.mode === "guided"}
+                  onClick={() => {
+                    dispatch({ type: "SET_MODE", mode: "guided" });
+                  }}
+                  className={cn(
+                    "inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    reducedMotion && "transition-none",
+                    game.mode === "guided"
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
                 >
-                  <div
-                    className={cn(
-                      "h-full w-full origin-left transition-transform duration-300 ease-out",
-                      sloBudget > 50
-                        ? "bg-[#15803d] dark:bg-[#4ade80]"
-                        : sloBudget > 25
-                          ? "bg-amber-500"
-                          : "bg-primary"
-                    )}
-                    style={{
-                      transform: `translate3d(0, 0, 0) scaleX(${String(sloBudget / 100)})`,
-                      willChange: "transform",
-                    }}
-                  />
-                </div>
-                <strong className="tabular-nums text-foreground">
-                  {String(sloBudget)}%
-                </strong>
+                  Guided
+                </button>
+                <button
+                  type="button"
+                  data-mode-btn="ops"
+                  aria-pressed={game.mode === "ops"}
+                  onClick={() => {
+                    dispatch({ type: "SET_MODE", mode: "ops" });
+                  }}
+                  className={cn(
+                    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 font-mono text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    reducedMotion && "transition-none",
+                    game.mode === "ops"
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Terminal className="size-3.5" aria-hidden="true" />
+                  <span>Ops</span>
+                </button>
               </div>
-              <span className="text-muted-foreground">
-                Solved{" "}
-                <strong className="tabular-nums text-foreground">
-                  {String(solvedCount)}/{String(INCIDENT_SCENARIOS.length)}
-                </strong>
-              </span>
+
+              <button
+                type="button"
+                onClick={handleResetMission}
+                aria-label={`Reset ${scenario.numberLabel}`}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border-strong bg-surface-elevated px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
             </div>
           </div>
 
-          {shiftFinished ? (
-            <div className="flex flex-col items-start gap-6 p-6 sm:p-10">
-              <div className="flex flex-col gap-2">
-                <p className="m-0 font-mono text-xs font-semibold uppercase tracking-wider text-accent-foreground">
-                  On-call shift summary
-                </p>
-                <h3 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                  {solvedCount === INCIDENT_SCENARIOS.length
-                    ? `All ${String(INCIDENT_SCENARIOS.length)} incidents mitigated.`
-                    : `${String(solvedCount)} of ${String(INCIDENT_SCENARIOS.length)} incidents mitigated.`}
-                </h3>
-                <p className="m-0 max-w-[58ch] text-base leading-relaxed text-muted-foreground">
-                  Remaining SLO budget: <strong>{String(sloBudget)}%</strong> ·
-                  Average resolution time:{" "}
-                  <strong>
-                    {String(
-                      solvedCount > 0
-                        ? Math.max(1, Math.round(totalTimeSec / solvedCount))
-                        : 0
-                    )}
-                    s
-                  </strong>
-                  .{" "}
-                  {solvedCount === INCIDENT_SCENARIOS.length
-                    ? "Every dashboard is back to green."
-                    : "Select an open incident above to finish or start a new shift."}
-                </p>
-              </div>
-              <button
-                ref={restartBtnRef}
-                type="button"
-                onClick={startFreshShift}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          {game.mode === "guided" ? (
+            /* ==================== GUIDED PLAY ==================== */
+            <div className="flex flex-col gap-5 p-4 sm:p-6">
+              {/* Clear 3-step progress strip — NO timers or scores on play screen */}
+              <div
+                aria-label="Mission progress"
+                className="flex flex-wrap items-center justify-between gap-3"
               >
-                <RotateCcw className="size-4" aria-hidden="true" />
-                <span>Start new shift</span>
-              </button>
+                <ol className="m-0 flex list-none flex-wrap items-center gap-2 p-0 text-xs font-semibold">
+                  {(() => {
+                    const requiredFoundCount =
+                      scenario.requiredEvidenceIds.filter((id) =>
+                        session.evidenceIds.includes(id)
+                      ).length;
+                    const findDone =
+                      session.phase === "verifying" ||
+                      session.phase === "resolved" ||
+                      requiredFoundCount >= scenario.minRequiredEvidenceCount;
+                    const fixDone =
+                      session.phase === "verifying" ||
+                      session.phase === "resolved";
+                    const testDone = session.phase === "resolved";
+
+                    return (
+                      [
+                        {
+                          key: "find",
+                          label: "1. Find it",
+                          done: findDone,
+                          current: session.started && !findDone,
+                        },
+                        {
+                          key: "fix",
+                          label: "2. Fix it",
+                          done: fixDone,
+                          current: session.started && findDone && !fixDone,
+                        },
+                        {
+                          key: "test",
+                          label: "3. Test it",
+                          done: testDone,
+                          current: session.phase === "verifying",
+                        },
+                      ] as const
+                    ).map((step, idx) => (
+                      <li key={step.key} className="inline-flex items-center gap-2">
+                        {idx > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className="text-muted-foreground"
+                          >
+                            →
+                          </span>
+                        ) : null}
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1",
+                            step.done
+                              ? "border-[#15803d]/40 bg-[#15803d]/10 text-[#166534] dark:border-[#4ade80]/40 dark:text-[#4ade80]"
+                              : step.current
+                                ? "border-primary bg-accent text-accent-foreground"
+                                : "border-border bg-surface-subtle text-muted-foreground"
+                          )}
+                        >
+                          {step.done ? (
+                            <Check className="size-3.5" aria-hidden="true" />
+                          ) : null}
+                          <span>{step.label}</span>
+                        </span>
+                      </li>
+                    ));
+                  })()}
+                </ol>
+
+                {session.started && session.phase !== "resolved" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dispatch({
+                        type: "MISSION_ACTION",
+                        missionId: scenario.id,
+                        action: { type: "REQUEST_HINT" },
+                      });
+                    }}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-surface-subtle px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Lightbulb className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {session.hintLevel === 0
+                        ? "Need a hint?"
+                        : session.hintLevel === 1
+                          ? "Show exact node"
+                          : "Hint shown"}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Guide Strip with Shubarna's Avatar */}
+              <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3 sm:items-center">
+                  <Image
+                    src="/logo.png"
+                    alt=""
+                    width={40}
+                    height={40}
+                    aria-hidden="true"
+                    className="size-10 shrink-0 rounded-full border border-border bg-surface-elevated object-contain p-1"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-semibold text-accent-foreground">
+                      Shubarna · Guide
+                    </div>
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className="m-0 mt-0.5 text-sm font-medium leading-snug text-foreground sm:text-base"
+                    >
+                      {session.guideLine}
+                    </p>
+                  </div>
+                </div>
+
+                {!session.started ? (
+                  <button
+                    type="button"
+                    data-start-mission={scenario.id}
+                    onClick={() => {
+                      dispatch({
+                        type: "MISSION_ACTION",
+                        missionId: scenario.id,
+                        action: { type: "START_GUIDED" },
+                      });
+                    }}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+                  >
+                    <Play className="size-4" aria-hidden="true" />
+                    <span>Help the server</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Interactive Visual Room */}
+              <MissionServiceRoom
+                scenario={scenario}
+                session={session}
+                isInteractive={session.started}
+                animatePacket={animateVisuals}
+                stabilityStep={stabilityWatch.step}
+                onInspectNode={(nodeId) => {
+                  dispatch({
+                    type: "MISSION_ACTION",
+                    missionId: scenario.id,
+                    action: { type: "INSPECT_NODE", nodeId },
+                  });
+                }}
+              />
+
+              {/* Selected Node Plain-Language + Optional Technical Detail */}
+              {session.started && selectedNode ? (
+                <div
+                  data-node-detail={selectedNode.id}
+                  className="flex flex-col gap-1.5 rounded-xl border border-border bg-surface-subtle/60 p-3.5 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      What {selectedNode.plainLabel} shows:
+                    </span>
+                    <span className="rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                      Ops: {selectedNode.opsEquivalent}
+                    </span>
+                  </div>
+                  <p className="m-0 text-foreground">
+                    {selectedNode.plainSummary}
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Discovered Clues + Guided Fix & Test Controls */}
+              {session.started && session.phase !== "resolved" ? (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Left: Clues gathered */}
+                  <div className="rounded-xl border border-border bg-surface-subtle/60 p-4 lg:col-span-4">
+                    <p className="m-0 mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Clues found ({String(session.clueSummaries.length)})
+                    </p>
+                    {session.clueSummaries.length === 0 ? (
+                      <p className="m-0 text-sm text-muted-foreground">
+                        Tap the items in the room above to uncover clues.
+                      </p>
+                    ) : (
+                      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                        {session.clueSummaries.map((clue) => (
+                          <li
+                            key={clue.id}
+                            className="flex items-start gap-2 text-xs leading-relaxed text-foreground"
+                          >
+                            <CheckCircle2
+                              className="mt-0.5 size-3.5 shrink-0 text-[#15803d] dark:text-[#4ade80]"
+                              aria-hidden="true"
+                            />
+                            <span>{clue.plain}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Right: Fix it & Test it */}
+                  <div className="flex flex-col gap-4 lg:col-span-8">
+                    {/* Wrong / Unsafe Feedback Card with Instant Retry */}
+                    {session.wrongFixFeedback ? (
+                      <div
+                        data-fix-feedback={session.wrongFixFeedback.outcome}
+                        role="status"
+                        aria-live="polite"
+                        className={cn(
+                          "flex flex-col gap-2 rounded-xl border p-4",
+                          session.wrongFixFeedback.outcome === "unsafe"
+                            ? "border-primary bg-accent"
+                            : "border-amber-600/50 bg-amber-500/10"
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                            {session.wrongFixFeedback.outcome === "unsafe" ? (
+                              <ShieldAlert
+                                className="size-4 text-primary"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <AlertTriangle
+                                className="size-4 text-amber-800 dark:text-amber-300"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>{session.wrongFixFeedback.title}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              dispatch({
+                                type: "MISSION_ACTION",
+                                missionId: scenario.id,
+                                action: { type: "CLEAR_WRONG_FEEDBACK" },
+                              });
+                            }}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-border-strong bg-surface-elevated px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            Try another fix
+                          </button>
+                        </div>
+                        <p className="m-0 text-xs leading-relaxed text-foreground">
+                          <strong>What happened:</strong>{" "}
+                          {session.wrongFixFeedback.whatChanged}
+                        </p>
+                        <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                          <strong>Why it&apos;s still stuck:</strong>{" "}
+                          {session.wrongFixFeedback.whyStillBroken}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {/* Fix it */}
+                    <div className="rounded-xl border border-border bg-surface-subtle/60 p-4">
+                      <p className="m-0 mb-2.5 flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <Wrench className="size-3.5" aria-hidden="true" />
+                        <span>
+                          2 · Fix it{" "}
+                          {session.phase === "verifying" ? "(Applied ✓)" : ""}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2.5">
+                        {scenario.repairActions.map((repair) => {
+                          const chosen = session.appliedFixId === repair.id;
+                          return (
+                            <button
+                              key={repair.id}
+                              type="button"
+                              data-fix-id={repair.id}
+                              disabled={session.phase === "verifying"}
+                              onClick={() => {
+                                dispatch({
+                                  type: "MISSION_ACTION",
+                                  missionId: scenario.id,
+                                  action: {
+                                    type: "APPLY_REPAIR",
+                                    repairId: repair.id,
+                                  },
+                                });
+                              }}
+                              className={cn(
+                                "inline-flex min-h-11 flex-col items-start justify-center rounded-xl border px-3.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed",
+                                chosen
+                                  ? "border-[#15803d] bg-[#15803d]/15 text-foreground dark:border-[#4ade80]"
+                                  : "border-border-strong bg-surface-elevated text-foreground hover:border-primary disabled:opacity-50"
+                              )}
+                            >
+                              <span className="text-sm font-semibold">
+                                {repair.plainLabel}
+                              </span>
+                              <span className="font-mono text-xs text-muted-foreground">
+                                {repair.opsLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Test it — BOTH verification gates required */}
+                    <div className="rounded-xl border border-border bg-surface-subtle/60 p-4">
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <p className="m-0 flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          <ShieldCheck className="size-3.5" aria-hidden="true" />
+                          <span>
+                            3 · Test it (
+                            {String(session.passedGateIds.length)} /{" "}
+                            {String(scenario.verificationGates.length)} checks)
+                          </span>
+                        </p>
+                        {session.phase !== "verifying" ? (
+                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                            <Lock className="size-3" aria-hidden="true" />
+                            <span>Fix the issue above to unlock checks</span>
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2.5">
+                        {scenario.verificationGates.map((gate) => {
+                          const passed = session.passedGateIds.includes(gate.id);
+                          const isWatchingThisGate =
+                            scenario.id === "oom-restart-loop" &&
+                            gate.id === "stability-watch" &&
+                            stabilityWatch.active;
+                          return (
+                            <button
+                              key={gate.id}
+                              type="button"
+                              data-gate-id={gate.id}
+                              data-gate-passed={passed ? "true" : "false"}
+                              disabled={
+                                session.phase !== "verifying" ||
+                                passed ||
+                                isWatchingThisGate
+                              }
+                              onClick={() => {
+                                triggerPassGate(gate.id);
+                              }}
+                              className={cn(
+                                "inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed",
+                                passed
+                                  ? "border-[#15803d]/50 bg-[#15803d]/15 text-[#166534] dark:border-[#4ade80]/50 dark:text-[#4ade80]"
+                                  : session.phase === "verifying"
+                                    ? "border-primary bg-primary text-primary-foreground hover:opacity-90"
+                                    : "border-border bg-surface-elevated text-muted-foreground opacity-60"
+                              )}
+                            >
+                              {passed ? (
+                                <CheckCircle2
+                                  className="size-4 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Play
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>
+                                {isWatchingThisGate
+                                  ? `Watching (${String(stabilityWatch.step)}/3)...`
+                                  : gate.plainLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Resolved Debrief */}
+              {session.phase === "resolved" ? (
+                <DebriefCard
+                  scenario={scenario}
+                  session={session}
+                  mode="guided"
+                  bestScore={bestScores[scenario.id] ?? 0}
+                  hasNextMission={hasNextMission}
+                  onReplay={handleResetMission}
+                  onNextMission={() => {
+                    const next =
+                      INCIDENT_SCENARIOS[scenarioIdx + 1] ??
+                      INCIDENT_SCENARIOS[0];
+                    handleMissionSelect(next.id);
+                  }}
+                  onOpenOpsMode={() => {
+                    dispatch({ type: "SET_MODE", mode: "ops" });
+                  }}
+                />
+              ) : null}
             </div>
           ) : (
+            /* ==================== OPS TERMINAL MODE ==================== */
             <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-              {/* LEFT: Live Grafana + Loki + Services Panel (5 cols) */}
+              {/* LEFT: Deterministic Grafana + Loki + Services Panel */}
               <div className="flex min-w-0 flex-col gap-4 p-5 sm:p-6 lg:col-span-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
@@ -756,35 +2045,25 @@ export function CommandGameSection() {
                             handleTabKeyDown(event, index);
                           }}
                           className={cn(
-                            "inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 font-mono text-xs font-semibold transition-colors",
+                            "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 font-mono text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                             active
                               ? "bg-surface-elevated text-foreground shadow-xs ring-1 ring-border-strong"
                               : "text-muted-foreground hover:text-foreground"
                           )}
                         >
-                          <Icon className="size-3.5 text-primary" aria-hidden="true" />
+                          <Icon
+                            className="size-3.5 text-primary"
+                            aria-hidden="true"
+                          />
                           <span>{label}</span>
                         </button>
                       );
                     })}
                   </div>
-                  {!shiftActive ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShiftActive(true);
-                        inputRef.current?.focus();
-                      }}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-primary px-3 font-mono text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                    >
-                      <Play className="size-3" aria-hidden="true" />
-                      <span>Start live</span>
-                    </button>
-                  ) : (
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      T+{String(elapsedSec)}s
-                    </span>
-                  )}
+
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {isHealthy ? "Recovering" : "Alert active"}
+                  </span>
                 </div>
 
                 <p className="m-0 text-sm leading-relaxed text-muted-foreground">
@@ -801,7 +2080,7 @@ export function CommandGameSection() {
                       {scenario.metrics.map((metric) => {
                         const values = series[metric.id] ?? [0];
                         const latest = values[values.length - 1] ?? 0;
-                        const tone = resolved ? "ok" : metric.brokenSeverity;
+                        const tone = isHealthy ? "ok" : metric.brokenSeverity;
                         return (
                           <div
                             key={metric.id}
@@ -820,10 +2099,10 @@ export function CommandGameSection() {
                                 className={cn(
                                   "font-semibold tabular-nums",
                                   tone === "critical"
-                                    ? "text-primary"
+                                    ? "text-accent-foreground"
                                     : tone === "warn"
-                                      ? "text-amber-700 dark:text-amber-400"
-                                      : "text-[#15803d] dark:text-[#4ade80]"
+                                      ? "text-amber-900 dark:text-amber-300"
+                                      : "text-[#166534] dark:text-[#4ade80]"
                                 )}
                               >
                                 {String(latest)}
@@ -834,7 +2113,7 @@ export function CommandGameSection() {
                               values={values}
                               max={metric.max}
                               tone={tone}
-                              label={`${metric.label}: currently ${String(latest)}${metric.unit}`}
+                              label={`${metric.label}: ${String(latest)}${metric.unit}`}
                             />
                           </div>
                         );
@@ -843,10 +2122,15 @@ export function CommandGameSection() {
                   ) : telemetryTab === "logs" ? (
                     <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle/70 p-3 font-mono text-xs">
                       <div className="flex items-center justify-between text-muted-foreground">
-                        <span className="font-semibold text-foreground">Loki live stream</span>
-                        <span>{resolved ? "Healthy" : "Errors firing"}</span>
+                        <span className="font-semibold text-foreground">
+                          Loki stream
+                        </span>
+                        <span>{isHealthy ? "Healthy" : "Errors firing"}</span>
                       </div>
-                      {(resolved ? scenario.healthyLogs : scenario.brokenLogs).map((log, logIdx) => (
+                      {(isHealthy
+                        ? scenario.healthyLogs
+                        : scenario.brokenLogs
+                      ).map((log, logIdx) => (
                         <div
                           key={`${String(logIdx)}-${log.time}-${log.service}`}
                           className={cn(
@@ -859,20 +2143,26 @@ export function CommandGameSection() {
                           )}
                         >
                           <div className="mb-0.5 flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-foreground">{log.time}</span>
+                            <span className="font-semibold text-foreground">
+                              {log.time}
+                            </span>
                             <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-muted-foreground">
                               {log.service}
                             </span>
                           </div>
-                          <div className="break-words text-muted-foreground">{log.message}</div>
+                          <div className="break-words text-muted-foreground">
+                            {log.message}
+                          </div>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2.5">
                       {scenario.services.map((svc) => {
-                        const status = resolved ? "UP" : svc.brokenStatus;
-                        const detail = resolved ? svc.healthyDetail : svc.brokenDetail;
+                        const status = isHealthy ? "UP" : svc.brokenStatus;
+                        const detail = isHealthy
+                          ? svc.healthyDetail
+                          : svc.brokenDetail;
                         return (
                           <div
                             key={svc.name}
@@ -886,22 +2176,28 @@ export function CommandGameSection() {
                             )}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-foreground">{svc.name}</span>
+                              <span className="font-semibold text-foreground">
+                                {svc.name}
+                              </span>
                               <span
                                 className={cn(
                                   "rounded px-1.5 py-0.5 font-semibold",
                                   status === "DOWN"
                                     ? "bg-accent text-accent-foreground"
                                     : status === "DEGRADED"
-                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                      ? "bg-amber-500/15 text-amber-900 dark:text-amber-300"
                                       : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
                                 )}
                               >
                                 {status}
                               </span>
                             </div>
-                            <div className="mt-1 text-muted-foreground">{svc.role}</div>
-                            <div className="mt-1.5 text-foreground">{detail}</div>
+                            <div className="mt-1 text-muted-foreground">
+                              {svc.role}
+                            </div>
+                            <div className="mt-1.5 text-foreground">
+                              {detail}
+                            </div>
                           </div>
                         );
                       })}
@@ -909,28 +2205,31 @@ export function CommandGameSection() {
                   )}
                 </div>
 
-                {/* Discovered clues notebook */}
+                {/* Evidence collected */}
                 <div className="rounded-xl border border-border bg-surface-subtle/60 p-3.5">
                   <p className="m-0 mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Evidence collected ({String(clues.length)}/{String(inspectCommands.length)})
+                    Evidence collected ({String(session.clueSummaries.length)})
                   </p>
-                  {clues.length === 0 ? (
+                  {session.clueSummaries.length === 0 ? (
                     <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                      Run an Inspect command on the right to gather clues from{" "}
-                      <code className="font-mono text-foreground">{scenario.host}</code>.
+                      Run an inspect command on{" "}
+                      <code className="font-mono text-foreground">
+                        {scenario.host}
+                      </code>{" "}
+                      to gather root-cause evidence.
                     </p>
                   ) : (
                     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                      {clues.map((clue) => (
+                      {session.clueSummaries.map((clue) => (
                         <li
-                          key={clue}
+                          key={clue.id}
                           className="flex items-start gap-2 text-xs leading-relaxed text-foreground"
                         >
                           <CheckCircle2
                             className="mt-0.5 size-3.5 shrink-0 text-[#15803d] dark:text-[#4ade80]"
                             aria-hidden="true"
                           />
-                          <span>{clue}</span>
+                          <span>{clue.ops}</span>
                         </li>
                       ))}
                     </ul>
@@ -938,67 +2237,62 @@ export function CommandGameSection() {
                 </div>
               </div>
 
-              {/* RIGHT: Interactive Ops Shell (7 cols) */}
+              {/* RIGHT: Simulated Shell & Lifecycle Actions */}
               <div className="flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-6 lg:col-span-7">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="m-0 text-lg font-semibold leading-snug text-foreground sm:text-xl">
-                      {scenario.title}
+                      {scenario.code} · {scenario.title}
                     </h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowHint((prev) => !prev);
-                        }}
-                        aria-expanded={showHint}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-3 font-mono text-xs font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
-                      >
-                        <Lightbulb className="size-3.5" aria-hidden="true" />
-                        <span>Metric hint</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={resetCurrentIncident}
-                        aria-label={`Reset incident ${scenario.code}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-subtle px-3 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
-                      >
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                        <span>Reset</span>
-                      </button>
-                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOpsHint((prev) => !prev);
+                      }}
+                      aria-expanded={showOpsHint}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-3 font-mono text-xs font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Lightbulb className="size-3.5" aria-hidden="true" />
+                      <span>Triage hint</span>
+                    </button>
                   </div>
 
-                  {showHint ? (
+                  {showOpsHint ? (
                     <p className="m-0 rounded-xl border border-border bg-surface-subtle/80 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
                       <strong className="font-semibold text-foreground">
-                        Reading the graph:
+                        Triage hint:
                       </strong>{" "}
-                      {scenario.metricHint}
+                      {scenario.hintStep1}
                     </p>
                   ) : null}
 
-                  {/* Shell output transcript */}
+                  {/* Shell output transcript — aria-live polite ONLY for command results */}
                   <div
-                    ref={logBoxRef}
                     role="log"
                     aria-label={`Command output on ${scenario.host}`}
                     aria-live="polite"
-                    className="flex h-48 flex-col gap-2.5 overflow-y-auto rounded-xl border border-border bg-surface-subtle p-3.5 font-mono text-xs leading-relaxed"
+                    className="flex min-h-44 flex-col gap-2.5 rounded-xl border border-border bg-surface-subtle p-3.5 font-mono text-xs leading-relaxed"
                   >
-                    {logEntries.length === 0 ? (
+                    {session.terminalEntries.length === 0 ? (
                       <div className="text-muted-foreground">
-                        <div>Connected to {scenario.host} (Ubuntu 24.04 · Docker).</div>
+                        <div>
+                          Connected to {scenario.host} (Ubuntu 24.04 · Docker ·{" "}
+                          {scenario.hostFiles}).
+                        </div>
                         <div className="mt-1">
-                          Judge the Grafana graphs on the left, inspect the host,
-                          then apply the right fix.
+                          Inspect the host, apply the right remediation, then pass
+                          both recovery checks. Type{" "}
+                          <code className="text-foreground">help</code> for
+                          commands.
                         </div>
                       </div>
                     ) : (
-                      logEntries.map((entry) => (
+                      session.terminalEntries.map((entry) => (
                         <div key={entry.id} className="flex flex-col gap-1">
                           <div className="font-semibold text-foreground">
-                            <span className="text-primary">$</span> {entry.command}
+                            <span className="text-primary">$</span>{" "}
+                            {entry.command}
                           </div>
                           {entry.output.map((line, lineIdx) => (
                             <div
@@ -1009,7 +2303,9 @@ export function CommandGameSection() {
                                   ? "text-[#166534] dark:text-[#4ade80]"
                                   : entry.tone === "error"
                                     ? "text-destructive"
-                                    : "text-muted-foreground"
+                                    : entry.tone === "warn"
+                                      ? "text-amber-900 dark:text-amber-300"
+                                      : "text-muted-foreground"
                               )}
                             >
                               {line}
@@ -1020,12 +2316,15 @@ export function CommandGameSection() {
                     )}
                   </div>
 
-                  {/* Command input */}
-                  <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
+                  {/* Command input — text-base on mobile prevents iOS zoom */}
+                  <form
+                    onSubmit={handleTypedCommandSubmit}
+                    className="flex flex-col gap-2.5 sm:flex-row"
+                  >
                     <label htmlFor="ops-shell-input" className="sr-only">
-                      Run a Linux or Docker command on {scenario.host}
+                      Run an allowlisted command on {scenario.host}
                     </label>
-                    <div className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-border-strong bg-surface-subtle px-3 font-mono text-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 sm:text-sm">
+                    <div className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-border-strong bg-surface-subtle px-3 font-mono focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                       <Terminal
                         className="size-4 shrink-0 text-primary"
                         aria-hidden="true"
@@ -1039,71 +2338,63 @@ export function CommandGameSection() {
                           setInputValue(e.currentTarget.value);
                         }}
                         onKeyDown={handleInputKeyDown}
-                        disabled={resolved}
-                        placeholder={`Type a command on ${scenario.host} (or click below)...`}
+                        placeholder={`Type command on ${scenario.host} (help, clear, reset)...`}
                         autoComplete="off"
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                        className="w-full min-w-0 bg-transparent py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none disabled:opacity-60 sm:text-sm"
+                        className="min-h-11 w-full min-w-0 bg-transparent py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/75 focus:outline-none sm:text-sm"
                       />
                     </div>
                     <button
                       type="submit"
-                      disabled={resolved || !inputValue.trim()}
-                      className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+                      disabled={!inputValue.trim()}
+                      className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Run
                     </button>
                   </form>
                 </div>
 
-                {/* Quick command dock OR Resolution banner */}
-                {resolved ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-[#15803d]/40 bg-[#15803d]/10 p-4 dark:border-[#4ade80]/40 dark:bg-[#4ade80]/10">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                        <CheckCircle2
-                          className="size-4 shrink-0 text-[#15803d] dark:text-[#4ade80]"
-                          aria-hidden="true"
-                        />
-                        <span>Incident resolved in {String(Math.max(1, elapsedSec))}s</span>
-                      </div>
-                      <button
-                        ref={nextBtnRef}
-                        type="button"
-                        onClick={handleNextIncident}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                      >
-                        <span>
-                          {scenarioIdx + 1 >= INCIDENT_SCENARIOS.length
-                            ? "Finish shift"
-                            : "Next incident"}
-                        </span>
-                        <ArrowRight className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <p className="m-0 text-sm leading-relaxed text-foreground">
-                      {scenario.resolutionSummary}
-                    </p>
-                  </div>
+                {session.phase === "resolved" ? (
+                  <DebriefCard
+                    scenario={scenario}
+                    session={session}
+                    mode="ops"
+                    bestScore={bestScores[scenario.id] ?? 0}
+                    hasNextMission={hasNextMission}
+                    onReplay={handleResetMission}
+                    onNextMission={() => {
+                      const next =
+                        INCIDENT_SCENARIOS[scenarioIdx + 1] ??
+                        INCIDENT_SCENARIOS[0];
+                      handleMissionSelect(next.id);
+                    }}
+                    onOpenOpsMode={() => {
+                      dispatch({ type: "SET_MODE", mode: "ops" });
+                    }}
+                  />
                 ) : (
                   <div className="flex flex-col gap-3.5 border-t border-border pt-4">
                     <div>
                       <p className="m-0 mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        1 · Inspect host
+                        1 · Inspect
                       </p>
                       <div className="flex flex-wrap gap-2">
-                        {inspectCommands.map((cmd) => (
+                        {scenario.inspectActions.map((cmd) => (
                           <button
                             key={cmd.id}
                             type="button"
                             onClick={() => {
-                              runCommand(cmd.command, cmd);
+                              dispatch({
+                                type: "MISSION_ACTION",
+                                missionId: scenario.id,
+                                action: { type: "RUN_INSPECT", actionId: cmd.id },
+                              });
                             }}
-                            className="inline-flex min-h-9 max-w-full items-center break-words rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-left font-mono text-xs text-foreground transition-colors hover:border-primary hover:bg-surface-elevated"
+                            className="inline-flex min-h-11 max-w-full items-center break-words rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-left font-mono text-xs text-foreground transition-colors hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
-                            {cmd.label}
+                            {cmd.opsLabel}
                           </button>
                         ))}
                       </div>
@@ -1112,21 +2403,89 @@ export function CommandGameSection() {
                     <div>
                       <p className="m-0 mb-2 flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         <Wrench className="size-3" aria-hidden="true" />
-                        <span>2 · Apply fix (wrong fix costs -10% SLO)</span>
+                        <span>2 · Remediate</span>
                       </p>
                       <div className="flex flex-wrap gap-2">
-                        {fixCommands.map((cmd) => (
+                        {scenario.repairActions.map((cmd) => (
                           <button
                             key={cmd.id}
                             type="button"
+                            disabled={session.phase === "verifying"}
                             onClick={() => {
-                              runCommand(cmd.command, cmd);
+                              dispatch({
+                                type: "MISSION_ACTION",
+                                missionId: scenario.id,
+                                action: {
+                                  type: "APPLY_REPAIR",
+                                  repairId: cmd.id,
+                                },
+                              });
                             }}
-                            className="inline-flex min-h-9 max-w-full items-center break-words rounded-lg border border-border-strong bg-surface-elevated px-3 py-1.5 text-left font-mono text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                            className={cn(
+                              "inline-flex min-h-11 max-w-full items-center break-words rounded-lg border px-3 py-1.5 text-left font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50",
+                              session.appliedFixId === cmd.id
+                                ? "border-[#15803d] bg-[#15803d]/15 text-[#166534] dark:border-[#4ade80] dark:text-[#4ade80]"
+                                : "border-border-strong bg-surface-elevated text-foreground hover:border-primary hover:text-primary"
+                            )}
                           >
-                            {cmd.label}
+                            {cmd.opsLabel}
                           </button>
                         ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="m-0 mb-2 flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <ShieldCheck className="size-3.5" aria-hidden="true" />
+                        <span>
+                          3 · Verify recovery (
+                          {String(session.passedGateIds.length)} /{" "}
+                          {String(scenario.verificationGates.length)} required)
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {scenario.verificationGates.map((gate) => {
+                          const passed = session.passedGateIds.includes(gate.id);
+                          const isWatchingThisGate =
+                            scenario.id === "oom-restart-loop" &&
+                            gate.id === "stability-watch" &&
+                            stabilityWatch.active;
+                          return (
+                            <button
+                              key={gate.id}
+                              type="button"
+                              data-ops-gate-id={gate.id}
+                              disabled={
+                                session.phase !== "verifying" ||
+                                passed ||
+                                isWatchingThisGate
+                              }
+                              onClick={() => {
+                                triggerPassGate(gate.id);
+                              }}
+                              className={cn(
+                                "inline-flex min-h-11 max-w-full items-center gap-2 break-words rounded-lg border px-3 py-1.5 text-left font-mono text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed",
+                                passed
+                                  ? "border-[#15803d]/50 bg-[#15803d]/15 text-[#166534] dark:border-[#4ade80]/50 dark:text-[#4ade80]"
+                                  : session.phase === "verifying"
+                                    ? "border-primary bg-primary text-primary-foreground hover:opacity-90"
+                                    : "border-border bg-surface-subtle text-muted-foreground opacity-60"
+                              )}
+                            >
+                              {passed ? (
+                                <CheckCircle2
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              <span>
+                                {isWatchingThisGate
+                                  ? `Watching (${String(stabilityWatch.step)}/3)...`
+                                  : gate.opsLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

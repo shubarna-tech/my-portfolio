@@ -9,6 +9,7 @@ export default function nextConfig(phase: string): NextConfig {
   return {
     output: "export",
     distDir,
+    devIndicators: false,
     poweredByHeader: false,
     images: {
       unoptimized: true,

@@ -29,9 +29,7 @@ function IncidentCardContent({
       <div className={styles.incidentPanelBacking} aria-hidden="true" />
       <article className={styles.incidentPanelFace}>
         {sheen}
-        <p className={styles.incidentPanelMeta}>
-          {incident.category} / {incident.date}
-        </p>
+        <p className={styles.incidentPanelMeta}>{incident.category}</p>
         <h3 className={styles.incidentPanelTitle}>{incident.title}</h3>
         <ul className={styles.incidentPanelRows}>
           {rows.map((row, index) => {
@@ -125,9 +123,6 @@ export const IncidentPanel = memo(function IncidentPanel({
   const pointerEvents = useTransform(travel.opacity, (value) =>
     value > 0.5 ? "auto" : "none",
   );
-  const visibility = useTransform(travel.opacity, (value) =>
-    value > 0.001 ? "visible" : "hidden",
-  );
   const rotateX = useTransform(pointerY, [-1, 1], [5, -5]);
   const rotateY = useTransform(pointerX, [-1, 1], [-6, 6]);
   const sheenX = useTransform(pointerX, [-1, 1], [-17.5, 17.5]);
@@ -137,7 +132,8 @@ export const IncidentPanel = memo(function IncidentPanel({
   return (
     <motion.div
       className={styles.incidentPanelPosition}
-      style={{ ...travel, pointerEvents, visibility }}
+      style={{ ...travel, pointerEvents }}
+      data-incident-panel
     >
       <motion.div
         className={styles.incidentPanel}

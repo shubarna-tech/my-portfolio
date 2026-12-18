@@ -31,7 +31,6 @@ export const beats = [
     observation: "Build logs pointed straight to overloaded CI workers competing for the same jobs.",
     incident: {
       category: "Pipeline",
-      date: "May 2025",
       title: "Build queue",
       signals: ["Job starts delayed", "Duplicate assignments reduced build capacity"],
       response: "Expand the runner pool",
@@ -48,7 +47,6 @@ export const beats = [
     observation: "Healthy nodes stayed online while network traffic dropped before reaching the edge.",
     incident: {
       category: "Server",
-      date: "Jun 2022",
       title: "Servers unreachable",
       signals: ["Servers became unreachable", "A routing change withdrew critical routes"],
       response: "Revert the routing change",
@@ -65,7 +63,6 @@ export const beats = [
     observation: "Retried requests piled up across upstream proxies until incoming queues saturated.",
     incident: {
       category: "Application",
-      date: "Jan 2021",
       title: "Messaging unavailable",
       signals: ["Web servers reached capacity", "Packet loss overwhelmed the web tier"],
       response: "Bring healthy servers online",
@@ -82,7 +79,6 @@ export const beats = [
     observation: "Replication lag alerts uncovered a destructive command run against the wrong host.",
     incident: {
       category: "Database",
-      date: "Jan 2017",
       title: "Primary database deleted",
       signals: ["Replica stopped syncing", "Production data was removed"],
       response: "Restore a six-hour-old snapshot",

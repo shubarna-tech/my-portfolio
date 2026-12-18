@@ -1,9 +1,6 @@
 import { useTransform, type MotionValue } from "motion/react";
 
-export const HEADLINE_OUT_DURATION = 0.02;
-export const HEADLINE_IN_OFFSET = 0.024;
-export const CARD_OUT_DURATION = 0.022;
-export const CARD_IN_OFFSET = 0.024;
+import { CLOSING_ENTER_START } from "./sequence";
 
 export function smoothstep(t: number): number {
   const clamped = Math.min(Math.max(t, 0), 1);
@@ -43,33 +40,21 @@ export function interpolatePiecewise(
   return outputs[lastIndex] ?? firstOut;
 }
 
-/**
- * Scroll-linked vertical entrance, hold, and exit for the opening 3D tray slot.
- * Visible immediately at p = 0 with zero horizontal sweep.
- */
+// Both the title and visual use the same half-open interval. A scroll can
+// stop at any fraction, so two layers must never be readable at once.
 export function useOpeningTravel(
   time: MotionValue<number>,
   exitStart: number,
   exitEnd: number,
 ) {
-  const outEnd = Math.min(exitEnd, exitStart + CARD_OUT_DURATION);
-  const stops = [0, exitStart, outEnd] as const;
-  const y = useTransform(time, (v) => interpolatePiecewise(v, stops, [0, 0, -24]));
-  const scale = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [1, 1, 0.97]),
+  const cut = (exitStart + exitEnd) / 2;
+  const opacity = useTransform(time, (v) => (v < cut ? 1 : 0));
+  const y = useTransform(time, (v) =>
+    interpolatePiecewise(v, [exitStart, cut], [0, -6]),
   );
-  const opacity = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [1, 1, 0]),
-  );
-
-  return { y, scale, opacity };
+  return { y, opacity };
 }
 
-/**
- * Staggered scroll-linked vertical entrance, hold, and exit for incident cards
- * (Beats 1-4) so outgoing ([end, end + 0.022]) and incoming ([enterStart + 0.024, start])
- * cards never overlap mid-handoff.
- */
 export function useCardTravel(
   time: MotionValue<number>,
   enterStart: number,
@@ -77,62 +62,19 @@ export function useCardTravel(
   exitStart: number,
   exitEnd: number,
 ) {
-  const inStart = Math.min(enterEnd, enterStart + CARD_IN_OFFSET);
-  const outEnd = Math.min(exitEnd, exitStart + CARD_OUT_DURATION);
-  const stops = [inStart, enterEnd, exitStart, outEnd] as const;
+  const from = (enterStart + enterEnd) / 2;
+  const last = exitEnd === CLOSING_ENTER_START;
+  const until = last ? exitEnd : (exitStart + exitEnd) / 2;
+  const stops = [from, enterEnd, exitStart, until] as const;
   const y = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [18, 0, 0, -18]),
+    interpolatePiecewise(v, stops, [6, 0, 0, -6]),
   );
-  const scale = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [0.975, 1, 1, 0.975]),
-  );
-  const opacity = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [0, 1, 1, 0]),
-  );
+  const opacity = useTransform(time, (v) => {
+    if (v < from || v >= until) return 0;
+    return last ? interpolatePiecewise(v, [exitStart, until], [1, 0]) : 1;
+  });
 
-  return { y, scale, opacity };
-}
-
-/**
- * Staggered outgoing headline fade for the Opening beat ([T0, T0 + 0.020]).
- */
-export function useOpeningHeadlineTravel(
-  time: MotionValue<number>,
-  exitStart: number,
-) {
-  const outEnd = exitStart + HEADLINE_OUT_DURATION;
-  const stops = [0, exitStart, outEnd] as const;
-  const opacity = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [1, 1, 0]),
-  );
-  const y = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [0, 0, -14]),
-  );
-
-  return { opacity, y };
-}
-
-/**
- * Staggered headline swap for Beats 1-4 so outgoing ([T0, T0 + 0.020]) and
- * incoming ([T0 + 0.024, T1]) headlines never overlap.
- */
-export function useBeatHeadlineTravel(
-  time: MotionValue<number>,
-  enterStart: number,
-  enterEnd: number,
-  exitStart: number,
-) {
-  const inStart = enterStart + HEADLINE_IN_OFFSET;
-  const outEnd = exitStart + HEADLINE_OUT_DURATION;
-  const stops = [inStart, enterEnd, exitStart, outEnd] as const;
-  const opacity = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [0, 1, 1, 0]),
-  );
-  const y = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [14, 0, 0, -14]),
-  );
-
-  return { opacity, y };
+  return { y, opacity };
 }
 
 /**

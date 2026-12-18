@@ -101,8 +101,8 @@ export function SiteHeader() {
     };
 
     const updateActive = () => {
-      const firstPageThreshold = Math.max(420, window.innerHeight * 0.85);
-      commitHidden(window.scrollY > firstPageThreshold);
+      const isDesktop = window.innerWidth >= 640;
+      commitHidden(isDesktop && window.scrollY < 110);
 
       const doc = document.documentElement;
       const atBottom =
@@ -208,8 +208,9 @@ export function SiteHeader() {
   return (
     <header
       className={cn(
-        "mast sticky top-0 z-40 mx-auto w-[min(100%-(var(--container-gutter)*2),var(--container-max))] border-b border-border/70 transition-[transform,opacity] duration-200 ease-out",
-        "sm:top-3 sm:rounded-full sm:border sm:border-border/80 sm:px-5 sm:shadow-sm",
+        "mast fixed top-0 left-0 right-0 z-40 mx-auto w-full border-b border-border/70 transition-[transform,opacity] duration-250 ease-out",
+        "sm:top-3.5 sm:w-fit sm:max-w-[calc(100%-2rem)] sm:rounded-full sm:border sm:border-border/80 sm:px-2.5 sm:shadow-[0_8px_28px_-8px_rgba(32,30,27,0.16)] dark:sm:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.55)]",
+        "focus-within:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0!",
         reducedMotion && "transition-none",
         isHidden && "pointer-events-none opacity-0"
       )}
@@ -221,7 +222,7 @@ export function SiteHeader() {
         backfaceVisibility: "hidden",
       }}
     >
-      <div className="site-header w-full!">
+      <div className="site-header w-full! sm:gap-5">
         {/* Brand */}
         <a
           href="#top"
@@ -235,11 +236,11 @@ export function SiteHeader() {
             <Image
               src="/logo.png"
               alt=""
-              width={36}
-              height={36}
+              width={28}
+              height={28}
               priority
               aria-hidden="true"
-              className="size-7 shrink-0 object-contain sm:size-9"
+              className="size-7 shrink-0 object-contain"
             />
             <span className="block! min-w-0 truncate">Shubarna</span>
           </span>

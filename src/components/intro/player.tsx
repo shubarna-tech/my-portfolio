@@ -1,11 +1,10 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useRef, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import {
   motion,
   useMotionValue,
-  useMotionValueEvent,
   useScroll,
   useSpring,
   type MotionValue,
@@ -14,10 +13,8 @@ import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { IncidentCard, IncidentPanel } from "./incident-panel";
 import {
-  HEADLINE_IN_OFFSET,
-  useBeatHeadlineTravel,
+  useCardTravel,
   useClosingTravel,
-  useOpeningHeadlineTravel,
   useOpeningTravel,
   useSignatureTravel,
 } from "./card-travel";
@@ -73,6 +70,7 @@ const BeatHeading = memo(function BeatHeading({
   enterStart,
   start,
   end,
+  exitEnd,
   title,
   accent,
   observation,
@@ -81,11 +79,12 @@ const BeatHeading = memo(function BeatHeading({
   enterStart: number;
   start: number;
   end: number;
+  exitEnd: number;
   title: string;
   accent: string;
   observation: string;
 }) {
-  const headlineTravel = useBeatHeadlineTravel(time, enterStart, start, end);
+  const headlineTravel = useCardTravel(time, enterStart, start, end, exitEnd);
   const parts = splitAccent(title, accent);
 
   return (
@@ -129,30 +128,9 @@ const FilmEnding = memo(function FilmEnding({ time }: { time: MotionValue<number
   );
 });
 
-export type ChapterId = "intro" | "pipeline" | "server" | "messaging" | "database";
-
-const CHAPTERS: readonly { id: ChapterId; label: string; target: number }[] = [
-  { id: "intro", label: "Intro", target: OPENING_HOLD_END * 0.5 },
-  { id: "pipeline", label: "Pipeline", target: (beats[0].start + beats[0].end) / 2 },
-  { id: "server", label: "Server", target: (beats[1].start + beats[1].end) / 2 },
-  { id: "messaging", label: "Messaging", target: (beats[2].start + beats[2].end) / 2 },
-  { id: "database", label: "Database", target: (beats[3].start + beats[3].end) / 2 },
-];
-
-function getActiveChapter(progress: number): ChapterId | null {
-  if (progress < beats[0].enterStart + HEADLINE_IN_OFFSET) return "intro";
-  if (progress < beats[1].enterStart + HEADLINE_IN_OFFSET) return "pipeline";
-  if (progress < beats[2].enterStart + HEADLINE_IN_OFFSET) return "server";
-  if (progress < beats[3].enterStart + HEADLINE_IN_OFFSET) return "messaging";
-  if (progress < CLOSING_ENTER_START) return "database";
-  return null;
-}
-
 export function IntroPlayer() {
   const runwayRef = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
-  const [activeChapter, setActiveChapter] = useState<ChapterId | null>("intro");
-  const activeChapterRef = useRef<ChapterId | null>("intro");
 
   const { scrollYProgress } = useScroll({
     target: runwayRef,
@@ -163,13 +141,6 @@ export function IntroPlayer() {
   const rawPointerY = useMotionValue(0);
   const pointerX = useSpring(rawPointerX, { stiffness: 140, damping: 22 });
   const pointerY = useSpring(rawPointerY, { stiffness: 140, damping: 22 });
-
-  useMotionValueEvent(scrollYProgress, "change", (latest) => {
-    const next = getActiveChapter(latest);
-    if (activeChapterRef.current === next) return;
-    activeChapterRef.current = next;
-    setActiveChapter((prev) => (prev === next ? prev : next));
-  });
 
   useEffect(() => {
     if (reduced) {
@@ -199,26 +170,10 @@ export function IntroPlayer() {
     rawPointerY.set(0);
   }
 
-  function scrollToChapter(targetProgress: number) {
-    const runway = runwayRef.current;
-    if (!runway) return;
-    const rect = runway.getBoundingClientRect();
-    const runwayTop = rect.top + window.scrollY;
-    const travelDistance = Math.max(0, rect.height - window.innerHeight);
-    window.scrollTo({
-      top: runwayTop + targetProgress * travelDistance,
-      behavior: reduced ? "auto" : "smooth",
-    });
-  }
-
   const openingVisual = useOpeningTravel(
     scrollYProgress,
     OPENING_HOLD_END,
     OPENING_EXIT_END,
-  );
-  const openingHeadline = useOpeningHeadlineTravel(
-    scrollYProgress,
-    OPENING_HOLD_END,
   );
   const openingParts = splitAccent(OPENING_COPY.title, OPENING_COPY.accent);
 
@@ -289,7 +244,7 @@ export function IntroPlayer() {
             ) : (
               <div className={styles.stageFrame} aria-hidden="true">
                 <div className={styles.copySlot}>
-                  <motion.div className={styles.copyItem} style={openingHeadline}>
+                  <motion.div className={styles.copyItem} style={openingVisual}>
                     <p className={styles.filmTitle}>
                       {openingParts.before}
                       <span>{openingParts.accent}</span>
@@ -305,6 +260,7 @@ export function IntroPlayer() {
                       enterStart={beat.enterStart}
                       start={beat.start}
                       end={beat.end}
+                      exitEnd={beat.exitEnd}
                       title={beat.title}
                       accent={beat.accent}
                       observation={beat.observation}
@@ -351,34 +307,6 @@ export function IntroPlayer() {
             </figcaption>
           )}
         </figure>
-        <div className={styles.bottomRail}>
-          {!reduced && (
-            <nav className={styles.chapterStepper} aria-label="Intro chapters">
-              {CHAPTERS.map((chapter) => {
-                const active = activeChapter === chapter.id;
-                return (
-                  <button
-                    key={chapter.id}
-                    type="button"
-                    className={cn(
-                      styles.chapterButton,
-                      active && styles.chapterButtonActive,
-                    )}
-                    aria-current={active ? "step" : undefined}
-                    onClick={() => {
-                      scrollToChapter(chapter.target);
-                    }}
-                  >
-                    {chapter.label}
-                  </button>
-                );
-              })}
-            </nav>
-          )}
-          <a href="#work" className={styles.skipIntro}>
-            Skip intro
-          </a>
-        </div>
       </div>
     </div>
   );

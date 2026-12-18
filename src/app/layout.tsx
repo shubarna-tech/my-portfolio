@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SITE_CONFIG } from "@/data/portfolio";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { AvatarCompanion } from "@/components/avatar-companion";
 import "./globals.css";
 import "@fontsource-variable/manrope/index.css";
 
@@ -118,6 +119,7 @@ export default function RootLayout({
           {children}
         </main>
         <SiteFooter />
+        <AvatarCompanion />
       </body>
     </html>
   );

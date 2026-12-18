@@ -583,108 +583,6 @@
   max-width: 100%;
 }
 
-.bottomRail {
-  position: absolute;
-  left: max(1rem, var(--container-gutter));
-  right: max(1rem, var(--container-gutter));
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  z-index: 4;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  pointer-events: none;
-}
-
-.chapterStepper {
-  grid-column: 2;
-  justify-self: center;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 4px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong, rgba(32, 30, 27, 0.24));
-  background: var(--surface-elevated, #ffffff);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-}
-
-.chapterButton {
-  appearance: none;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted-foreground, #59554e);
-  min-height: 36px;
-  padding: 0 14px;
-  font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 620;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chapterButton:hover {
-    color: var(--foreground, #201e1b);
-    background: var(--secondary, #f3f0e9);
-  }
-}
-
-.chapterButton:focus-visible {
-  outline: 3px solid var(--ring, #c9411b);
-  outline-offset: 2px;
-}
-
-.chapterButtonActive {
-  background: var(--primary, #c9411b);
-  color: var(--primary-foreground, #ffffff);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chapterButtonActive:hover {
-    background: var(--primary, #c9411b);
-    color: var(--primary-foreground, #ffffff);
-  }
-}
-
-.skipIntro {
-  grid-column: 3;
-  justify-self: end;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong, rgba(32, 30, 27, 0.24));
-  background: var(--background, #ffffff);
-  color: var(--foreground, #201e1b);
-  font-size: 0.875rem;
-  font-weight: 650;
-  text-decoration: none;
-  white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .skipIntro:hover {
-    border-color: var(--ring, #c9411b);
-    transform: translateY(-1px);
-  }
-}
-
-.skipIntro:focus-visible {
-  outline: 3px solid var(--ring, #c9411b);
-  outline-offset: 3px;
-}
-
 /* Reduced-motion static storyboard */
 .storyboard {
   position: relative;
@@ -838,37 +736,6 @@
     font-size: max(14px, 3cqw);
   }
 
-  .bottomRail {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .chapterStepper {
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 2px;
-    padding: 3px;
-  }
-
-  .chapterStepper::-webkit-scrollbar {
-    display: none;
-  }
-
-  .chapterButton {
-    min-height: 34px;
-    padding: 0 10px;
-    font-size: 0.75rem;
-  }
-
-  .skipIntro {
-    min-height: 40px;
-    padding: 0 16px;
-    font-size: 0.8125rem;
-    align-self: flex-end;
-  }
 }
 
 @media (max-height: 540px) and (min-width: 560px) {
@@ -949,9 +816,7 @@
   .incidentPanelSheenGlow,
   .incidentPanelRow,
   .incidentPanelMark,
-  .incidentPanelStatus,
-  .chapterButton,
-  .skipIntro {
+  .incidentPanelStatus {
     transition: none;
   }
 
@@ -968,9 +833,5 @@
   .incidentPanelRecovery:focus-visible .incidentPanelStatus,
   .incidentPanelRecovery.incidentPanelRowSelected .incidentPanelStatus {
     animation: none;
-  }
-
-  .chapterStepper {
-    display: none;
   }
 }
