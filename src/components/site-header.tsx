@@ -56,6 +56,8 @@ export function SiteHeader() {
   const contactBtnRef = useRef<HTMLButtonElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const pendingNavTargetRef = useRef<string | null>(null);
+  const hiddenOnScrollRef = useRef(false);
+  const activeSectionRef = useRef<SectionId | null>(null);
 
   useEffect(() => {
     return () => {
@@ -84,9 +86,23 @@ export function SiteHeader() {
     const intersecting = new Set<SectionId>();
     let rafId: number | null = null;
 
+    const commitHidden = (next: boolean) => {
+      if (hiddenOnScrollRef.current !== next) {
+        hiddenOnScrollRef.current = next;
+        setHiddenOnScroll(next);
+      }
+    };
+
+    const commitActiveSection = (next: SectionId | null) => {
+      if (activeSectionRef.current !== next) {
+        activeSectionRef.current = next;
+        setActiveSection(next);
+      }
+    };
+
     const updateActive = () => {
       const firstPageThreshold = Math.max(420, window.innerHeight * 0.85);
-      setHiddenOnScroll(window.scrollY > firstPageThreshold);
+      commitHidden(window.scrollY > firstPageThreshold);
 
       const doc = document.documentElement;
       const atBottom =
@@ -94,14 +110,14 @@ export function SiteHeader() {
         window.innerHeight + window.scrollY >= doc.scrollHeight - 4;
 
       if (atBottom && elements.has("contact")) {
-        setActiveSection("contact");
+        commitActiveSection("contact");
         return;
       }
 
       const triggerY = window.innerHeight * 0.45;
       const workEl = elements.get("work");
       if (workEl && workEl.getBoundingClientRect().top > triggerY) {
-        setActiveSection(null);
+        commitActiveSection(null);
         return;
       }
 
@@ -113,7 +129,7 @@ export function SiteHeader() {
       }
 
       if (matched !== null) {
-        setActiveSection(matched);
+        commitActiveSection(matched);
         return;
       }
 
@@ -124,7 +140,7 @@ export function SiteHeader() {
           lastPassed = link.id;
         }
       }
-      setActiveSection(lastPassed);
+      commitActiveSection(lastPassed);
     };
 
     const scheduleUpdate = () => {
@@ -148,7 +164,7 @@ export function SiteHeader() {
             intersecting.delete(id);
           }
         }
-        updateActive();
+        scheduleUpdate();
       },
       { rootMargin: "-92px 0px -55% 0px", threshold: 0 }
     );
@@ -159,6 +175,7 @@ export function SiteHeader() {
 
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
+    scheduleUpdate();
 
     return () => {
       observer.disconnect();
@@ -193,8 +210,16 @@ export function SiteHeader() {
       className={cn(
         "mast sticky top-0 z-40 mx-auto w-[min(100%-(var(--container-gutter)*2),var(--container-max))] border-b border-border/70 transition-[transform,opacity] duration-200 ease-out",
         "sm:top-3 sm:rounded-full sm:border sm:border-border/80 sm:px-5 sm:shadow-sm",
-        isHidden && "pointer-events-none -translate-y-[140%] opacity-0"
+        reducedMotion && "transition-none",
+        isHidden && "pointer-events-none opacity-0"
       )}
+      style={{
+        transform: isHidden
+          ? "translate3d(0, -140%, 0)"
+          : "translate3d(0, 0, 0)",
+        willChange: "transform, opacity",
+        backfaceVisibility: "hidden",
+      }}
     >
       <div className="site-header w-full!">
         {/* Brand */}

@@ -2,6 +2,8 @@ import { useTransform, type MotionValue } from "motion/react";
 
 export const HEADLINE_OUT_DURATION = 0.02;
 export const HEADLINE_IN_OFFSET = 0.024;
+export const CARD_OUT_DURATION = 0.022;
+export const CARD_IN_OFFSET = 0.024;
 
 export function smoothstep(t: number): number {
   const clamped = Math.min(Math.max(t, 0), 1);
@@ -50,7 +52,8 @@ export function useOpeningTravel(
   exitStart: number,
   exitEnd: number,
 ) {
-  const stops = [0, exitStart, exitEnd] as const;
+  const outEnd = Math.min(exitEnd, exitStart + CARD_OUT_DURATION);
+  const stops = [0, exitStart, outEnd] as const;
   const y = useTransform(time, (v) => interpolatePiecewise(v, stops, [0, 0, -24]));
   const scale = useTransform(time, (v) =>
     interpolatePiecewise(v, stops, [1, 1, 0.97]),
@@ -63,7 +66,9 @@ export function useOpeningTravel(
 }
 
 /**
- * Scroll-linked vertical entrance, hold, and exit for incident cards (Beats 1-4).
+ * Staggered scroll-linked vertical entrance, hold, and exit for incident cards
+ * (Beats 1-4) so outgoing ([end, end + 0.022]) and incoming ([enterStart + 0.024, start])
+ * cards never overlap mid-handoff.
  */
 export function useCardTravel(
   time: MotionValue<number>,
@@ -72,12 +77,14 @@ export function useCardTravel(
   exitStart: number,
   exitEnd: number,
 ) {
-  const stops = [enterStart, enterEnd, exitStart, exitEnd] as const;
+  const inStart = Math.min(enterEnd, enterStart + CARD_IN_OFFSET);
+  const outEnd = Math.min(exitEnd, exitStart + CARD_OUT_DURATION);
+  const stops = [inStart, enterEnd, exitStart, outEnd] as const;
   const y = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [28, 0, 0, -24]),
+    interpolatePiecewise(v, stops, [18, 0, 0, -18]),
   );
   const scale = useTransform(time, (v) =>
-    interpolatePiecewise(v, stops, [0.97, 1, 1, 0.97]),
+    interpolatePiecewise(v, stops, [0.975, 1, 1, 0.975]),
   );
   const opacity = useTransform(time, (v) =>
     interpolatePiecewise(v, stops, [0, 1, 1, 0]),

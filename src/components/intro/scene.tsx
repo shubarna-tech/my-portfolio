@@ -15,6 +15,7 @@ const ramp = (time: number, start: number, duration: number) => clamp((time - st
 const lerp = THREE.MathUtils.lerp;
 
 const ACTIVE_SCROLL_LIMIT = 0.245;
+const EPSILON = 1e-4;
 
 function texture(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
@@ -139,9 +140,21 @@ export default function IntroScene({
     const canvas = document.createElement("canvas");
     let renderer: THREE.WebGLRenderer;
     try {
-      const context = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });
+      const context = canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+        preserveDrawingBuffer: false,
+      });
       if (!context) return;
-      renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        context,
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+        preserveDrawingBuffer: false,
+      });
     } catch {
       return;
     }
@@ -160,19 +173,42 @@ export default function IntroScene({
     let isPageVisible = document.visibilityState !== "hidden";
     let isContextLost = false;
     let frame: number | null = null;
+    let lastWidth = 0;
+    let lastHeight = 0;
+    let lastDpr = 0;
+    let lastRenderedTime = Number.NaN;
+    let lastRenderedPx = Number.NaN;
+    let lastRenderedPy = Number.NaN;
+    let needsRender = true;
 
     function canRender() {
       return isIntersecting && isPageVisible && !isContextLost && time.get() <= ACTIVE_SCROLL_LIMIT;
     }
 
-    function draw() {
+    function draw(force = false) {
       if (!canRender()) return;
       const elapsed = time.get();
+      const px = pointerX ? pointerX.get() : 0;
+      const py = pointerY ? pointerY.get() : 0;
+
+      if (
+        !force &&
+        !needsRender &&
+        Math.abs(elapsed - lastRenderedTime) <= EPSILON &&
+        Math.abs(px - lastRenderedPx) <= EPSILON &&
+        Math.abs(py - lastRenderedPy) <= EPSILON
+      ) {
+        return;
+      }
+
+      needsRender = false;
+      lastRenderedTime = elapsed;
+      lastRenderedPx = px;
+      lastRenderedPy = py;
+
       const openLift = enter(ramp(elapsed, 0, 0.14));
       const tuck = glide(ramp(elapsed, 0.185, 0.055));
 
-      const px = pointerX ? pointerX.get() : 0;
-      const py = pointerY ? pointerY.get() : 0;
       deploymentModule.visible = true;
       shadow.visible = true;
       deploymentModule.position.set(0, -0.46, 0);
@@ -224,12 +260,34 @@ export default function IntroScene({
     function resize() {
       const { clientWidth: width, clientHeight: height } = hostElement;
       if (!width || !height) return;
+      const isMobile =
+        width < 768 || window.matchMedia("(pointer: coarse)").matches;
+      const dprCap = isMobile ? 1.5 : 2;
+      const pixelBudget = Math.sqrt(3_000_000 / (width * height));
+      const targetDpr = Math.max(
+        1,
+        Math.min(window.devicePixelRatio, dprCap, pixelBudget),
+      );
+      const roundedDpr = Math.round(targetDpr * 100) / 100;
+
+      if (
+        width === lastWidth &&
+        height === lastHeight &&
+        roundedDpr === lastDpr
+      ) {
+        return;
+      }
+
+      lastWidth = width;
+      lastHeight = height;
+      lastDpr = roundedDpr;
+
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      const pixelBudget = Math.sqrt(3_000_000 / (width * height));
-      renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio, 2, pixelBudget)));
-      renderer.setSize(width, height);
-      draw();
+      renderer.setPixelRatio(roundedDpr);
+      renderer.setSize(width, height, false);
+      needsRender = true;
+      draw(true);
     }
 
     function handleVisibilityChange() {
@@ -254,6 +312,7 @@ export default function IntroScene({
 
     function handleContextRestored() {
       isContextLost = false;
+      needsRender = true;
       hostElement.dataset.webgl = "ready";
       scheduleDraw();
     }

@@ -1,6 +1,16 @@
 "use client";
 
-import { useId, useState, type JSX } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from "react";
 import {
   AlertTriangle,
   Check,
@@ -13,7 +23,13 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { motion, type MotionValue } from "motion/react";
+import {
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
 import {
   CPU_SERIES,
   DEFAULT_SELECTED_HOST_ID,
@@ -35,7 +51,6 @@ import {
   type ScanGateId,
   type ScanSnapshot,
 } from "@/lib/pipeline-state";
-import { usePipelinePlayback } from "@/lib/use-pipeline-playback";
 import { cn } from "@/lib/utils";
 
 interface CommitPipelineStageProps {
@@ -132,19 +147,363 @@ const SCAN_LAYOUT_WIDE: ScanFlowLayout = {
   endNode: { x: 280, y: 126 },
 };
 
-function ScanFlowSvg({
+const TRACE_SVG_WIDTH = 360;
+const TRACE_SVG_HEIGHT = 76;
+const TRACE_TOP_PAD = 8;
+const TRACE_BOTTOM_PAD = 6;
+const TRACE_USABLE_HEIGHT = TRACE_SVG_HEIGHT - TRACE_TOP_PAD - TRACE_BOTTOM_PAD;
+const TRACE_CPU_POINTS = seriesToSvgPoints(
+  CPU_SERIES,
+  TRACE_SVG_WIDTH,
+  TRACE_SVG_HEIGHT,
+  TRACE_TOP_PAD,
+  TRACE_BOTTOM_PAD
+);
+const TRACE_MEM_POINTS = seriesToSvgPoints(
+  MEM_SERIES,
+  TRACE_SVG_WIDTH,
+  TRACE_SVG_HEIGHT,
+  TRACE_TOP_PAD,
+  TRACE_BOTTOM_PAD
+);
+const TRACE_CPU_AREA_POINTS = `0,${String(TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD)} ${TRACE_CPU_POINTS} ${String(TRACE_SVG_WIDTH)},${String(TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD)}`;
+const TRACE_TIMELINE_TICKS = [
+  { label: "09:40", pct: 18 },
+  { label: "09:41", pct: 52 },
+  { label: "09:42", pct: 86 },
+] as const;
+
+const DEFAULT_MAX_DELTA_MS = 64;
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(1, value));
+}
+
+function subscribeVisibility(onChange: () => void): () => void {
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
+
+function getVisibilitySnapshot(): boolean {
+  return document.visibilityState !== "hidden";
+}
+
+function getVisibilityServerSnapshot(): boolean {
+  return true;
+}
+
+function getDiscreteBucketKey(
+  stage: PipelineStageId,
+  progress: number,
+  stopAt: number | null,
+  stepCount: number | undefined
+): string {
+  if (stage === "deploy") {
+    const count =
+      stepCount !== undefined && Number.isFinite(stepCount) && stepCount > 1
+        ? Math.floor(stepCount)
+        : 1;
+    return String(Math.min(count - 1, Math.floor(progress * count)));
+  }
+  if (stage === "scan") {
+    const snap = deriveScanSnapshot(progress, stopAt !== null);
+    return `${snap.status}:${snap.gates.map((g) => g.status).join(",")}`;
+  }
+  const snap = deriveTraceSnapshot(progress * 100);
+  return `${String(snap.roundedPlayhead)}:${snap.windowId}:${String(snap.cpuPct)}:${String(snap.memPct)}`;
+}
+
+function useStagePlayback(options: {
+  stage: PipelineStageId;
+  inView: boolean;
+  reducedMotion: boolean;
+  cycleMs: number;
+  initialProgress: number;
+  reducedMotionProgress: number;
+  stopAt: number | null;
+  stepCount?: number | undefined;
+}) {
+  const {
+    stage,
+    inView,
+    reducedMotion,
+    cycleMs,
+    initialProgress,
+    reducedMotionProgress,
+    stopAt,
+    stepCount,
+  } = options;
+
+  const safeCycleMs = Number.isFinite(cycleMs) && cycleMs > 0 ? cycleMs : 4800;
+  const safeInitialProgress = clamp01(initialProgress);
+  const safeReducedProgress = clamp01(reducedMotionProgress);
+  const normalizedStopAt =
+    stopAt !== null && Number.isFinite(stopAt) ? clamp01(stopAt) : null;
+
+  const isPageVisible = useSyncExternalStore(
+    subscribeVisibility,
+    getVisibilitySnapshot,
+    getVisibilityServerSnapshot
+  );
+
+  const [playbackOverride, setPlaybackOverride] = useState<boolean | null>(
+    null
+  );
+  const [hasUserInteracted, setHasUserInteracted] = useState<boolean>(false);
+  const [rawProgress, setRawProgress] = useState<number>(() =>
+    reducedMotion ? safeReducedProgress : safeInitialProgress
+  );
+
+  const useRestingReducedState =
+    reducedMotion && playbackOverride === null && !hasUserInteracted;
+  const baseProgress = useRestingReducedState
+    ? safeReducedProgress
+    : rawProgress;
+  const progress =
+    normalizedStopAt !== null
+      ? Math.min(baseProgress, normalizedStopAt)
+      : baseProgress;
+
+  const progressMv = useMotionValue(progress);
+  const progressRef = useRef<number>(progress);
+  const discreteKeyRef = useRef<string>(
+    getDiscreteBucketKey(stage, progress, normalizedStopAt, stepCount)
+  );
+
+  const isHalted =
+    normalizedStopAt !== null ? progress >= normalizedStopAt : false;
+  const playbackEnabled = playbackOverride ?? !reducedMotion;
+  const isPlaying = inView && isPageVisible && playbackEnabled && !isHalted;
+
+  const stepIndex =
+    stepCount !== undefined && Number.isFinite(stepCount) && stepCount > 1
+      ? Math.min(
+          Math.floor(stepCount) - 1,
+          Math.floor(progress * Math.floor(stepCount))
+        )
+      : 0;
+
+  useLayoutEffect(() => {
+    if (useRestingReducedState) {
+      const target =
+        normalizedStopAt !== null
+          ? Math.min(safeReducedProgress, normalizedStopAt)
+          : safeReducedProgress;
+      progressRef.current = target;
+      progressMv.set(target);
+      discreteKeyRef.current = getDiscreteBucketKey(
+        stage,
+        target,
+        normalizedStopAt,
+        stepCount
+      );
+    }
+  }, [
+    normalizedStopAt,
+    progressMv,
+    safeReducedProgress,
+    stage,
+    stepCount,
+    useRestingReducedState,
+  ]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      return;
+    }
+
+    let frameId = 0;
+    let lastTime: number | null = null;
+
+    const tick = (now: number) => {
+      if (lastTime === null) {
+        lastTime = now;
+        frameId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const rawDelta = now - lastTime;
+      lastTime = now;
+      const dt = Math.max(0, Math.min(rawDelta, DEFAULT_MAX_DELTA_MS));
+      const candidate = progressRef.current + dt / safeCycleMs;
+
+      if (normalizedStopAt !== null && candidate >= normalizedStopAt) {
+        progressRef.current = normalizedStopAt;
+        progressMv.set(normalizedStopAt);
+        discreteKeyRef.current = getDiscreteBucketKey(
+          stage,
+          normalizedStopAt,
+          normalizedStopAt,
+          stepCount
+        );
+        setRawProgress(normalizedStopAt);
+        return;
+      }
+
+      const next = candidate >= 1 ? candidate % 1 : candidate;
+      progressRef.current = next;
+      progressMv.set(next);
+
+      const nextKey = getDiscreteBucketKey(
+        stage,
+        next,
+        normalizedStopAt,
+        stepCount
+      );
+      if (nextKey !== discreteKeyRef.current) {
+        discreteKeyRef.current = nextKey;
+        setRawProgress(next);
+      }
+
+      frameId = window.requestAnimationFrame(tick);
+    };
+
+    frameId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [isPlaying, normalizedStopAt, progressMv, safeCycleMs, stage, stepCount]);
+
+  const syncExactProgress = useCallback(
+    (target: number) => {
+      const clamped = clamp01(target);
+      progressRef.current = clamped;
+      progressMv.set(clamped);
+      discreteKeyRef.current = getDiscreteBucketKey(
+        stage,
+        clamped,
+        normalizedStopAt,
+        stepCount
+      );
+      setRawProgress(clamped);
+    },
+    [normalizedStopAt, progressMv, stage, stepCount]
+  );
+
+  const play = useCallback(() => {
+    setHasUserInteracted(true);
+    if (isHalted) {
+      syncExactProgress(0);
+    } else {
+      syncExactProgress(progressRef.current);
+    }
+    setPlaybackOverride(true);
+  }, [isHalted, syncExactProgress]);
+
+  const pause = useCallback(() => {
+    setHasUserInteracted(true);
+    syncExactProgress(progressRef.current);
+    setPlaybackOverride(false);
+  }, [syncExactProgress]);
+
+  const toggle = useCallback(() => {
+    if (isHalted) {
+      setHasUserInteracted(true);
+      syncExactProgress(0);
+      setPlaybackOverride(true);
+      return;
+    }
+
+    if (playbackEnabled) {
+      pause();
+    } else {
+      play();
+    }
+  }, [isHalted, pause, play, playbackEnabled, syncExactProgress]);
+
+  const pauseForScrub = useCallback(
+    (nextProgress?: number) => {
+      setHasUserInteracted(true);
+      syncExactProgress(
+        nextProgress !== undefined ? nextProgress : progressRef.current
+      );
+      setPlaybackOverride(false);
+    },
+    [syncExactProgress]
+  );
+
+  const setProgress = useCallback(
+    (nextProgress: number) => {
+      setHasUserInteracted(true);
+      syncExactProgress(nextProgress);
+    },
+    [syncExactProgress]
+  );
+
+  const reset = useCallback(
+    (toProgress?: number, shouldPlay?: boolean) => {
+      setHasUserInteracted(true);
+      syncExactProgress(toProgress ?? 0);
+      if (shouldPlay !== undefined) {
+        setPlaybackOverride(shouldPlay);
+      }
+    },
+    [syncExactProgress]
+  );
+
+  return {
+    progress,
+    progressMv,
+    stepIndex,
+    isPlaying,
+    playbackEnabled,
+    isHalted,
+    toggle,
+    pauseForScrub,
+    setProgress,
+    reset,
+  };
+}
+
+const ScanFlowSvg = memo(function ScanFlowSvg({
   layout,
   snapshot,
+  progressMv,
+  cveSimulated,
   isPlaying,
   prefersReducedMotion,
   className,
 }: {
   layout: ScanFlowLayout;
   snapshot: ScanSnapshot;
+  progressMv: MotionValue<number>;
+  cveSimulated: boolean;
   isPlaying: boolean;
   prefersReducedMotion: boolean;
   className: string;
 }): JSX.Element {
+  const pathRef = useRef<SVGPathElement | null>(null);
+  const dotRef = useRef<SVGCircleElement | null>(null);
+
+  const syncVisual = useCallback(
+    (phaseValue: number) => {
+      const nextSnap = deriveScanSnapshot(phaseValue, cveSimulated);
+      const nextRatio = nextSnap.isBlocked
+        ? layout.trivyStopRatio
+        : nextSnap.progressRatio;
+      if (pathRef.current) {
+        pathRef.current.style.strokeDashoffset = String(1 - nextRatio);
+      }
+      if (dotRef.current) {
+        const pos = getPointAlongPolyline(layout.pathPoints, nextRatio);
+        dotRef.current.setAttribute("cx", pos.x.toFixed(2));
+        dotRef.current.setAttribute("cy", pos.y.toFixed(2));
+      }
+    },
+    [cveSimulated, layout.pathPoints, layout.trivyStopRatio]
+  );
+
+  useLayoutEffect(() => {
+    syncVisual(progressMv.get());
+  }, [progressMv, snapshot, syncVisual]);
+
+  useEffect(() => progressMv.on("change", syncVisual), [progressMv, syncVisual]);
+
   const visualRatio = snapshot.isBlocked
     ? layout.trivyStopRatio
     : snapshot.progressRatio;
@@ -175,6 +534,7 @@ function ScanFlowSvg({
 
       {/* Active progress overlay */}
       <path
+        ref={pathRef}
         d={layout.pathD}
         fill="none"
         className={
@@ -193,6 +553,7 @@ function ScanFlowSvg({
       {/* Traveling pulse dot */}
       {!prefersReducedMotion && isPlaying && !snapshot.isBlocked && (
         <circle
+          ref={dotRef}
           cx={pulsePos.x}
           cy={pulsePos.y}
           r={4.5}
@@ -387,10 +748,11 @@ function ScanFlowSvg({
       </g>
     </svg>
   );
-}
+});
 
-function ScanScene({
+const ScanScene = memo(function ScanScene({
   phase,
+  progressMv,
   cveSimulated,
   isPlaying,
   prefersReducedMotion,
@@ -398,6 +760,7 @@ function ScanScene({
   onPatchRerun,
 }: {
   phase: number;
+  progressMv: MotionValue<number>;
   cveSimulated: boolean;
   isPlaying: boolean;
   prefersReducedMotion: boolean;
@@ -466,6 +829,8 @@ function ScanScene({
         <ScanFlowSvg
           layout={SCAN_LAYOUT_COMPACT}
           snapshot={snapshot}
+          progressMv={progressMv}
+          cveSimulated={cveSimulated}
           isPlaying={isPlaying}
           prefersReducedMotion={prefersReducedMotion}
           className="block h-auto w-full @min-[400px]:hidden"
@@ -473,6 +838,8 @@ function ScanScene({
         <ScanFlowSvg
           layout={SCAN_LAYOUT_WIDE}
           snapshot={snapshot}
+          progressMv={progressMv}
+          cveSimulated={cveSimulated}
           isPlaying={isPlaying}
           prefersReducedMotion={prefersReducedMotion}
           className="hidden h-auto w-full @min-[400px]:block"
@@ -506,9 +873,9 @@ function ScanScene({
       )}
     </div>
   );
-}
+});
 
-function DeployScene({
+const DeployScene = memo(function DeployScene({
   rollingIndex,
   isPlaying,
   prefersReducedMotion,
@@ -655,44 +1022,54 @@ function DeployScene({
       </div>
     </div>
   );
-}
+});
 
-function TraceScene({
+const TraceScene = memo(function TraceScene({
   playhead,
+  progressMv,
   onPauseForScrub,
 }: {
   playhead: number;
+  progressMv: MotionValue<number>;
   onPauseForScrub: (nextProgress: number) => void;
 }): JSX.Element {
   const snapshot = deriveTraceSnapshot(playhead);
+  const svgLineRef = useRef<SVGLineElement | null>(null);
+  const svgDotRef = useRef<SVGCircleElement | null>(null);
 
-  const svgWidth = 360;
-  const svgHeight = 76;
-  const topPad = 8;
-  const bottomPad = 6;
-  const usableHeight = svgHeight - topPad - bottomPad;
-
-  const cpuPoints = seriesToSvgPoints(
-    CPU_SERIES,
-    svgWidth,
-    svgHeight,
-    topPad,
-    bottomPad
+  const playheadPct = useTransform(progressMv, (p) =>
+    (clamp01(p) * 100).toFixed(2)
   );
-  const memPoints = seriesToSvgPoints(
-    MEM_SERIES,
-    svgWidth,
-    svgHeight,
-    topPad,
-    bottomPad
-  );
-  const cpuAreaPoints = `0,${String(svgHeight - bottomPad)} ${cpuPoints} ${String(svgWidth)},${String(svgHeight - bottomPad)}`;
+  const playheadBarTransform = useMotionTemplate`translate3d(${playheadPct}%, 0, 0)`;
 
-  const playheadX = (snapshot.playhead / 100) * svgWidth;
+  const syncTraceSvg = useCallback((p: number) => {
+    const pct = clamp01(p) * 100;
+    const x = (pct / 100) * TRACE_SVG_WIDTH;
+    const y =
+      TRACE_SVG_HEIGHT -
+      TRACE_BOTTOM_PAD -
+      (sampleSeriesAt(CPU_SERIES, pct) / 100) * TRACE_USABLE_HEIGHT;
+    if (svgLineRef.current) {
+      svgLineRef.current.setAttribute("x1", x.toFixed(2));
+      svgLineRef.current.setAttribute("x2", x.toFixed(2));
+    }
+    if (svgDotRef.current) {
+      svgDotRef.current.setAttribute("cx", x.toFixed(2));
+      svgDotRef.current.setAttribute("cy", y.toFixed(2));
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    syncTraceSvg(progressMv.get());
+  }, [playhead, progressMv, syncTraceSvg]);
+
+  useEffect(() => progressMv.on("change", syncTraceSvg), [progressMv, syncTraceSvg]);
+
+  const playheadX = (snapshot.playhead / 100) * TRACE_SVG_WIDTH;
   const playheadCpuY =
-    svgHeight -
-    bottomPad -
-    (sampleSeriesAt(CPU_SERIES, snapshot.playhead) / 100) * usableHeight;
+    TRACE_SVG_HEIGHT -
+    TRACE_BOTTOM_PAD -
+    (sampleSeriesAt(CPU_SERIES, snapshot.playhead) / 100) * TRACE_USABLE_HEIGHT;
 
   const handleJumpMoment = (position: number) => {
     onPauseForScrub(position / 100);
@@ -732,9 +1109,18 @@ function TraceScene({
         <div className="relative overflow-hidden">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 z-0 w-px bg-primary/45"
-            style={{ left: `${snapshot.playhead.toFixed(1)}%` }}
-          />
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+          >
+            <motion.div
+              className="h-full w-full will-change-transform"
+              style={{
+                transform: playheadBarTransform,
+                backfaceVisibility: "hidden",
+              }}
+            >
+              <div className="h-full w-px bg-primary/45" />
+            </motion.div>
+          </div>
 
           <div className="relative z-10 flex flex-col gap-1.5">
             {snapshot.logs.map((row) => {
@@ -796,20 +1182,23 @@ function TraceScene({
         </div>
 
         <svg
-          viewBox={`0 0 ${String(svgWidth)} ${String(svgHeight)}`}
+          viewBox={`0 0 ${String(TRACE_SVG_WIDTH)} ${String(TRACE_SVG_HEIGHT)}`}
           className="h-auto w-full"
           role="img"
           aria-label={`Illustrative Prometheus CPU and memory chart showing a spike at 09:41. Current marker at ${snapshot.windowLabel}, CPU ${String(snapshot.cpuPct)} percent.`}
         >
           {/* Reference gridlines */}
           {[25, 50, 75].map((pct) => {
-            const y = svgHeight - bottomPad - (pct / 100) * usableHeight;
+            const y =
+              TRACE_SVG_HEIGHT -
+              TRACE_BOTTOM_PAD -
+              (pct / 100) * TRACE_USABLE_HEIGHT;
             return (
               <line
                 key={pct}
                 x1={0}
                 y1={y}
-                x2={svgWidth}
+                x2={TRACE_SVG_WIDTH}
                 y2={y}
                 className="stroke-border"
                 strokeDasharray="3 3"
@@ -821,9 +1210,9 @@ function TraceScene({
           {/* Baseline axis */}
           <line
             x1={0}
-            y1={svgHeight - bottomPad}
-            x2={svgWidth}
-            y2={svgHeight - bottomPad}
+            y1={TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD}
+            x2={TRACE_SVG_WIDTH}
+            y2={TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD}
             className="stroke-border-strong"
             strokeWidth={1}
           />
@@ -831,7 +1220,7 @@ function TraceScene({
           {/* Memory secondary dashed series */}
           <polyline
             fill="none"
-            points={memPoints}
+            points={TRACE_MEM_POINTS}
             className="stroke-muted-foreground/60"
             strokeDasharray="4 3"
             strokeWidth={1.5}
@@ -839,7 +1228,7 @@ function TraceScene({
 
           {/* CPU filled area */}
           <polygon
-            points={cpuAreaPoints}
+            points={TRACE_CPU_AREA_POINTS}
             fill="var(--primary)"
             fillOpacity={0.14}
           />
@@ -847,7 +1236,7 @@ function TraceScene({
           {/* CPU primary polyline */}
           <polyline
             fill="none"
-            points={cpuPoints}
+            points={TRACE_CPU_POINTS}
             stroke="var(--primary)"
             strokeWidth={2.2}
             strokeLinejoin="round"
@@ -855,19 +1244,15 @@ function TraceScene({
           />
 
           {/* Timeline tick marks (labels rendered in crisp HTML below) */}
-          {[
-            { label: "09:40", pct: 18 },
-            { label: "09:41", pct: 52 },
-            { label: "09:42", pct: 86 },
-          ].map((tick) => {
-            const x = (tick.pct / 100) * svgWidth;
+          {TRACE_TIMELINE_TICKS.map((tick) => {
+            const x = (tick.pct / 100) * TRACE_SVG_WIDTH;
             return (
               <line
                 key={tick.label}
                 x1={x}
-                y1={svgHeight - bottomPad}
+                y1={TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD}
                 x2={x}
-                y2={svgHeight - bottomPad + 4}
+                y2={TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD + 4}
                 className="stroke-border-strong"
                 strokeWidth={1.2}
               />
@@ -876,15 +1261,17 @@ function TraceScene({
 
           {/* Synchronized vertical playhead */}
           <line
+            ref={svgLineRef}
             x1={playheadX}
             y1={4}
             x2={playheadX}
-            y2={svgHeight - bottomPad}
+            y2={TRACE_SVG_HEIGHT - TRACE_BOTTOM_PAD}
             stroke="var(--foreground)"
             strokeOpacity={0.65}
             strokeWidth={1.4}
           />
           <circle
+            ref={svgDotRef}
             cx={playheadX}
             cy={playheadCpuY}
             r={4}
@@ -899,11 +1286,7 @@ function TraceScene({
           className="relative mt-1.5 h-4 w-full font-mono text-xs leading-none text-muted-foreground"
           aria-hidden="true"
         >
-          {[
-            { label: "09:40", pct: 18 },
-            { label: "09:41", pct: 52 },
-            { label: "09:42", pct: 86 },
-          ].map((tick) => (
+          {TRACE_TIMELINE_TICKS.map((tick) => (
             <span
               key={tick.label}
               className="absolute top-0 -translate-x-1/2"
@@ -954,7 +1337,54 @@ function TraceScene({
       </div>
     </div>
   );
-}
+});
+
+const DotGridBackground = memo(function DotGridBackground({
+  patternId,
+}: {
+  patternId: string;
+}): JSX.Element {
+  return (
+    <svg
+      className="pointer-events-none absolute inset-0 h-full w-full text-foreground/[0.06]"
+      style={{ transform: "translateZ(0)" }}
+      aria-hidden="true"
+    >
+      <defs>
+        <pattern
+          id={patternId}
+          width="18"
+          height="18"
+          patternUnits="userSpaceOnUse"
+        >
+          <circle cx="1.5" cy="1.5" r="1" fill="currentColor" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+    </svg>
+  );
+});
+
+const ScrollProgressBar = memo(function ScrollProgressBar({
+  scrollProgress,
+}: {
+  scrollProgress: MotionValue<number>;
+}): JSX.Element {
+  return (
+    <div
+      className="relative z-10 h-0.5 w-full bg-border/60"
+      aria-hidden="true"
+    >
+      <motion.div
+        className="h-full origin-left bg-primary will-change-transform"
+        style={{
+          scaleX: scrollProgress,
+          backfaceVisibility: "hidden",
+        }}
+      />
+    </div>
+  );
+});
 
 export function CommitPipelineStage({
   stage,
@@ -981,7 +1411,8 @@ export function CommitPipelineStage({
         ? 0.52
         : 0;
 
-  const playback = usePipelinePlayback({
+  const playback = useStagePlayback({
+    stage,
     inView,
     reducedMotion,
     cycleMs,
@@ -992,26 +1423,28 @@ export function CommitPipelineStage({
     stepCount: stage === "deploy" ? DEPLOY_HOSTS.length : undefined,
   });
 
-  const handleToggleCve = () => {
+  const { reset: resetPlayback, setProgress: setPlaybackProgress } = playback;
+
+  const handleToggleCve = useCallback(() => {
     if (cveSimulated) {
       setCveSimulated(false);
-      playback.reset(
+      resetPlayback(
         reducedMotion ? SCAN_CONSTANTS.RESTING_PHASE : 0,
         !reducedMotion
       );
     } else {
       setCveSimulated(true);
-      playback.setProgress(SCAN_CONSTANTS.TRIVY_STOP_PHASE);
+      setPlaybackProgress(SCAN_CONSTANTS.TRIVY_STOP_PHASE);
     }
-  };
+  }, [cveSimulated, reducedMotion, resetPlayback, setPlaybackProgress]);
 
-  const handlePatchRerun = () => {
+  const handlePatchRerun = useCallback(() => {
     setCveSimulated(false);
-    playback.reset(
+    resetPlayback(
       reducedMotion ? SCAN_CONSTANTS.RESTING_PHASE : 0,
       !reducedMotion
     );
-  };
+  }, [reducedMotion, resetPlayback]);
 
   const isActivelyEnabled = playback.playbackEnabled && !playback.isHalted;
 
@@ -1022,22 +1455,7 @@ export function CommitPipelineStage({
       data-reduced-motion={reducedMotion ? "true" : "false"}
       className="relative overflow-hidden rounded-2xl border border-border bg-surface-subtle/80 shadow-sm"
     >
-      <svg
-        className="pointer-events-none absolute inset-0 h-full w-full text-foreground/[0.06]"
-        aria-hidden="true"
-      >
-        <defs>
-          <pattern
-            id={dotGridId}
-            width="18"
-            height="18"
-            patternUnits="userSpaceOnUse"
-          >
-            <circle cx="1.5" cy="1.5" r="1" fill="currentColor" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#${dotGridId})`} />
-      </svg>
+      <DotGridBackground patternId={dotGridId} />
 
       <div className="relative z-10 flex items-center justify-between gap-2 border-b border-border bg-surface-elevated/85 px-3 py-2.5 sm:px-4">
         <span className="font-mono text-xs font-semibold text-foreground">
@@ -1066,6 +1484,7 @@ export function CommitPipelineStage({
         {stage === "scan" && (
           <ScanScene
             phase={playback.progress}
+            progressMv={playback.progressMv}
             cveSimulated={cveSimulated}
             isPlaying={playback.isPlaying}
             prefersReducedMotion={reducedMotion}
@@ -1083,22 +1502,13 @@ export function CommitPipelineStage({
         {stage === "trace" && (
           <TraceScene
             playhead={playback.progress * 100}
+            progressMv={playback.progressMv}
             onPauseForScrub={playback.pauseForScrub}
           />
         )}
       </div>
 
-      {!reducedMotion && (
-        <div
-          className="relative z-10 h-0.5 w-full bg-border/60"
-          aria-hidden="true"
-        >
-          <motion.div
-            className="h-full origin-left bg-primary"
-            style={{ scaleX: scrollProgress }}
-          />
-        </div>
-      )}
+      {!reducedMotion && <ScrollProgressBar scrollProgress={scrollProgress} />}
     </div>
   );
 }

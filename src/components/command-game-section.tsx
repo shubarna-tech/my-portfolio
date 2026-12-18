@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,7 +14,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import {
   INCIDENT_SCENARIOS,
   matchShellCommand,
@@ -31,7 +31,31 @@ interface TerminalEntry {
   readonly tone: "neutral" | "success" | "error";
 }
 
+interface ScenarioSession {
+  readonly resolved: boolean;
+  readonly elapsedSec: number;
+  readonly clues: string[];
+  readonly logEntries: TerminalEntry[];
+  readonly series: Record<string, number[]>;
+  readonly showHint: boolean;
+}
+
 const HISTORY_LEN = 18;
+
+function subscribeVisibility(onChange: () => void): () => void {
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
+
+function getVisibilitySnapshot(): boolean {
+  return document.visibilityState !== "hidden";
+}
+
+function getVisibilityServerSnapshot(): boolean {
+  return true;
+}
 
 function sampleMetric(
   spec: LiveMetricSpec,
@@ -69,7 +93,7 @@ function buildInitialSeries(
   return map;
 }
 
-function Sparkline({
+const Sparkline = memo(function Sparkline({
   values,
   max,
   tone,
@@ -112,7 +136,9 @@ function Sparkline({
   return (
     <svg
       viewBox={`0 0 ${String(w)} ${String(h)}`}
-      className="h-11 w-full overflow-visible"
+      preserveAspectRatio="none"
+      className="h-11 w-full overflow-hidden"
+      shapeRendering="geometricPrecision"
       role="img"
       aria-label={label}
     >
@@ -123,6 +149,7 @@ function Sparkline({
         y2={h - pad}
         className="stroke-border"
         strokeWidth={1}
+        vectorEffect="non-scaling-stroke"
       />
       <polygon points={area} className={fillClass} />
       <polyline
@@ -132,10 +159,11 @@ function Sparkline({
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
       />
     </svg>
   );
-}
+});
 
 type TelemetryTab = "metrics" | "logs" | "services";
 
@@ -150,31 +178,43 @@ const TELEMETRY_TABS: readonly {
 ];
 
 export function CommandGameSection() {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = usePrefersReducedMotion();
+  const isPageVisible = useSyncExternalStore(
+    subscribeVisibility,
+    getVisibilitySnapshot,
+    getVisibilityServerSnapshot
+  );
 
   const [scenarioIdx, setScenarioIdx] = useState(0);
   const [telemetryTab, setTelemetryTab] = useState<TelemetryTab>("metrics");
   const [shiftActive, setShiftActive] = useState(false);
+  const [isInView, setIsInView] = useState(true);
   const [resolved, setResolved] = useState(false);
   const [sloBudget, setSloBudget] = useState(100);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [solvedCount, setSolvedCount] = useState(0);
-  const [totalTimeSec, setTotalTimeSec] = useState(0);
+  const [solvedTimes, setSolvedTimes] = useState<Record<string, number>>({});
   const [shiftFinished, setShiftFinished] = useState(false);
 
   const [clues, setClues] = useState<string[]>([]);
   const [logEntries, setLogEntries] = useState<TerminalEntry[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [showHint, setShowHint] = useState(false);
-  const [tick, setTick] = useState(HISTORY_LEN);
 
   const scenario = INCIDENT_SCENARIOS[scenarioIdx] ?? INCIDENT_SCENARIOS[0];
+  const solvedCount = Object.keys(solvedTimes).length;
+  const totalTimeSec = Object.values(solvedTimes).reduce((sum, sec) => sum + sec, 0);
 
   const [series, setSeries] = useState<Record<string, number[]>>(() =>
     buildInitialSeries(scenario, false)
   );
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const tickRef = useRef(HISTORY_LEN);
+  const sessionsRef = useRef<Map<string, ScenarioSession>>(new Map());
+  const commandHistoryRef = useRef<string[]>([]);
+  const historyCursorRef = useRef(-1);
   const entryCounterRef = useRef(1);
+  const scenarioStartSloRef = useRef(100);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -209,24 +249,40 @@ export function CommandGameSection() {
     tabRefs.current[nextTab.id]?.focus();
   };
 
-  // Live Grafana metric ticker + SLO drain while shift is active
+  // Pause live ticker cleanly when #play is offscreen
   useEffect(() => {
-    if (!shiftActive || shiftFinished) return;
+    const el = sectionRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setIsInView(entry.isIntersecting);
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // Live Grafana metric ticker + SLO drain while shift is active and visible
+  useEffect(() => {
+    if (!shiftActive || shiftFinished || !isInView || !isPageVisible) return;
 
     const intervalMs = reducedMotion ? 2200 : 1100;
     const id = window.setInterval(() => {
-      setTick((prevTick) => {
-        const nextTick = prevTick + 1;
-        setSeries((prev) => {
-          const next: Record<string, number[]> = {};
-          scenario.metrics.forEach((metric, mIdx) => {
-            const arr = prev[metric.id] ?? [];
-            const nextVal = sampleMetric(metric, resolved, nextTick, mIdx * 3);
-            next[metric.id] = [...arr.slice(-(HISTORY_LEN - 1)), nextVal];
-          });
-          return next;
+      const nextTick = tickRef.current + 1;
+      tickRef.current = nextTick;
+      setSeries((prev) => {
+        const next: Record<string, number[]> = {};
+        scenario.metrics.forEach((metric, mIdx) => {
+          const arr = prev[metric.id] ?? [];
+          const nextVal = sampleMetric(metric, resolved, nextTick, mIdx * 3);
+          next[metric.id] = [...arr.slice(-(HISTORY_LEN - 1)), nextVal];
         });
-        return nextTick;
+        return next;
       });
 
       if (!resolved) {
@@ -238,35 +294,98 @@ export function CommandGameSection() {
     return () => {
       window.clearInterval(id);
     };
-  }, [shiftActive, shiftFinished, resolved, scenario, reducedMotion]);
+  }, [shiftActive, shiftFinished, isInView, isPageVisible, resolved, scenario, reducedMotion]);
 
-  // Auto-scroll shell output to latest command
-  useEffect(() => {
+  // Auto-scroll shell output synchronously before paint to avoid 1-frame jump
+  useLayoutEffect(() => {
     const el = logBoxRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
   }, [logEntries]);
 
+  const saveCurrentSession = () => {
+    sessionsRef.current.set(scenario.id, {
+      resolved,
+      elapsedSec,
+      clues,
+      logEntries,
+      series,
+      showHint,
+    });
+  };
+
   const loadScenario = (index: number, keepShiftActive: boolean) => {
     const nextScenario = INCIDENT_SCENARIOS[index] ?? INCIDENT_SCENARIOS[0];
+    const saved = sessionsRef.current.get(nextScenario.id);
+
     setScenarioIdx(index);
+    setInputValue("");
+    historyCursorRef.current = -1;
+    tickRef.current = HISTORY_LEN;
+    setShiftActive(keepShiftActive);
+    setShiftFinished(false);
+
+    if (saved) {
+      setResolved(saved.resolved);
+      setElapsedSec(saved.elapsedSec);
+      setClues(saved.clues);
+      setLogEntries(saved.logEntries);
+      setShowHint(saved.showHint);
+      setSeries(saved.series);
+      return;
+    }
+
     setResolved(false);
     setElapsedSec(0);
     setClues([]);
     setLogEntries([]);
-    setInputValue("");
     setShowHint(false);
-    setTick(HISTORY_LEN);
     setSeries(buildInitialSeries(nextScenario, false));
-    setShiftActive(keepShiftActive);
-    setShiftFinished(false);
+  };
+
+  const resetCurrentIncident = () => {
+    sessionsRef.current.delete(scenario.id);
+    setSolvedTimes((prev) => {
+      if (!(scenario.id in prev)) return prev;
+      return Object.fromEntries(
+        Object.entries(prev).filter(([id]) => id !== scenario.id)
+      );
+    });
+    setResolved(false);
+    setElapsedSec(0);
+    setSloBudget(scenarioStartSloRef.current);
+    setClues([]);
+    setInputValue("");
+    historyCursorRef.current = -1;
+    setShowHint(false);
+    tickRef.current = HISTORY_LEN;
+    setSeries(buildInitialSeries(scenario, false));
+    const id = entryCounterRef.current;
+    entryCounterRef.current += 1;
+    setLogEntries([
+      {
+        id,
+        command: "reset",
+        output: [
+          `Incident ${scenario.code} reset on ${scenario.host}.`,
+          "Metrics, clues, and terminal state restored to initial alert.",
+        ],
+        tone: "neutral",
+      },
+    ]);
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
   };
 
   const startFreshShift = () => {
+    sessionsRef.current.clear();
+    commandHistoryRef.current = [];
+    historyCursorRef.current = -1;
+    scenarioStartSloRef.current = 100;
     setSloBudget(100);
-    setSolvedCount(0);
-    setTotalTimeSec(0);
+    setSolvedTimes({});
     loadScenario(0, true);
     window.requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -285,7 +404,48 @@ export function CommandGameSection() {
 
   const runCommand = (rawCommand: string, directAction?: ShellCommandAction) => {
     const trimmed = rawCommand.trim();
-    if (!trimmed || resolved || shiftFinished) return;
+    if (!trimmed || shiftFinished) return;
+
+    if (!directAction) {
+      const history = commandHistoryRef.current;
+      if (history[history.length - 1] !== trimmed) {
+        history.push(trimmed);
+        if (history.length > 30) {
+          history.shift();
+        }
+      }
+      historyCursorRef.current = -1;
+    }
+
+    const normalized = trimmed.toLowerCase();
+    if (!directAction && normalized === "reset") {
+      resetCurrentIncident();
+      return;
+    }
+    if (!directAction && normalized === "clear") {
+      setInputValue("");
+      setLogEntries([]);
+      return;
+    }
+    if (!directAction && normalized === "help") {
+      setInputValue("");
+      const inspectList = scenario.commands
+        .filter((c) => c.kind === "inspect")
+        .map((c) => c.command)
+        .join(" | ");
+      appendEntry(
+        trimmed,
+        [
+          `Inspect commands: ${inspectList}`,
+          "Shell built-ins: help | clear | reset",
+          "Apply the right fix command below once you identify the root cause.",
+        ],
+        "neutral"
+      );
+      return;
+    }
+
+    if (resolved) return;
 
     if (!shiftActive) {
       setShiftActive(true);
@@ -299,7 +459,7 @@ export function CommandGameSection() {
         trimmed,
         [
           `bash: "${trimmed}" did not match an expected diagnostic or fix on ${scenario.host}.`,
-          "Tip: Try an Inspect or Remediate command below, or open the metric hint.",
+          "Tip: Try an Inspect or Remediate command below, or type help.",
         ],
         "error"
       );
@@ -316,16 +476,20 @@ export function CommandGameSection() {
     }
 
     if (matched.isSolution) {
+      const durationSec = Math.max(1, elapsedSec);
       appendEntry(trimmed, matched.output, "success");
       setResolved(true);
-      setSolvedCount((prev) => prev + 1);
-      setTotalTimeSec((prev) => prev + Math.max(1, elapsedSec));
+      setSolvedTimes((prev) =>
+        scenario.id in prev ? prev : { ...prev, [scenario.id]: durationSec }
+      );
       // Immediately push healthy values into Grafana charts so recovery is felt right away
+      const nextTick = tickRef.current + 1;
+      tickRef.current = nextTick;
       setSeries((prev) => {
         const next: Record<string, number[]> = {};
         scenario.metrics.forEach((metric, mIdx) => {
           const arr = prev[metric.id] ?? [];
-          const healthyVal = sampleMetric(metric, true, tick + 1, mIdx * 3);
+          const healthyVal = sampleMetric(metric, true, nextTick, mIdx * 3);
           next[metric.id] = [...arr.slice(-(HISTORY_LEN - 1)), healthyVal];
         });
         return next;
@@ -353,7 +517,34 @@ export function CommandGameSection() {
     runCommand(inputValue);
   };
 
+  const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const history = commandHistoryRef.current;
+    if (history.length === 0) return;
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const nextCursor =
+        historyCursorRef.current === -1
+          ? history.length - 1
+          : Math.max(0, historyCursorRef.current - 1);
+      historyCursorRef.current = nextCursor;
+      setInputValue(history[nextCursor] ?? "");
+    } else if (event.key === "ArrowDown") {
+      if (historyCursorRef.current === -1) return;
+      event.preventDefault();
+      const nextCursor = historyCursorRef.current + 1;
+      if (nextCursor >= history.length) {
+        historyCursorRef.current = -1;
+        setInputValue("");
+      } else {
+        historyCursorRef.current = nextCursor;
+        setInputValue(history[nextCursor] ?? "");
+      }
+    }
+  };
+
   const handleNextIncident = () => {
+    saveCurrentSession();
     if (scenarioIdx + 1 >= INCIDENT_SCENARIOS.length) {
       setShiftFinished(true);
       window.requestAnimationFrame(() => {
@@ -361,6 +552,7 @@ export function CommandGameSection() {
       });
       return;
     }
+    scenarioStartSloRef.current = sloBudget;
     loadScenario(scenarioIdx + 1, true);
     window.requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -371,7 +563,13 @@ export function CommandGameSection() {
   const fixCommands = scenario.commands.filter((c) => c.kind === "fix");
 
   return (
-    <section id="play" aria-labelledby="play-heading" tabIndex={-1} className="scroll-mt-24 outline-none">
+    <section
+      ref={sectionRef}
+      id="play"
+      aria-labelledby="play-heading"
+      tabIndex={-1}
+      className="scroll-mt-24 outline-none"
+    >
       <div className="content-width">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-xl">
@@ -404,6 +602,11 @@ export function CommandGameSection() {
                   key={item.id}
                   type="button"
                   onClick={() => {
+                    if (!shiftFinished && idx === scenarioIdx) return;
+                    if (!shiftFinished) {
+                      saveCurrentSession();
+                    }
+                    scenarioStartSloRef.current = sloBudget;
                     loadScenario(idx, shiftActive);
                   }}
                   aria-pressed={active}
@@ -458,14 +661,17 @@ export function CommandGameSection() {
                 >
                   <div
                     className={cn(
-                      "h-full transition-[width] duration-300",
+                      "h-full w-full origin-left transition-transform duration-300 ease-out",
                       sloBudget > 50
                         ? "bg-[#15803d] dark:bg-[#4ade80]"
                         : sloBudget > 25
                           ? "bg-amber-500"
                           : "bg-primary"
                     )}
-                    style={{ width: `${String(sloBudget)}%` }}
+                    style={{
+                      transform: `translate3d(0, 0, 0) scaleX(${String(sloBudget / 100)})`,
+                      willChange: "transform",
+                    }}
                   />
                 </div>
                 <strong className="tabular-nums text-foreground">
@@ -488,18 +694,25 @@ export function CommandGameSection() {
                   On-call shift summary
                 </p>
                 <h3 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                  All {String(solvedCount)} incidents mitigated.
+                  {solvedCount === INCIDENT_SCENARIOS.length
+                    ? `All ${String(INCIDENT_SCENARIOS.length)} incidents mitigated.`
+                    : `${String(solvedCount)} of ${String(INCIDENT_SCENARIOS.length)} incidents mitigated.`}
                 </h3>
                 <p className="m-0 max-w-[58ch] text-base leading-relaxed text-muted-foreground">
                   Remaining SLO budget: <strong>{String(sloBudget)}%</strong> ·
                   Average resolution time:{" "}
                   <strong>
                     {String(
-                      Math.max(1, Math.round(totalTimeSec / Math.max(1, solvedCount)))
+                      solvedCount > 0
+                        ? Math.max(1, Math.round(totalTimeSec / solvedCount))
+                        : 0
                     )}
                     s
                   </strong>
-                  . Every dashboard is back to green.
+                  .{" "}
+                  {solvedCount === INCIDENT_SCENARIOS.length
+                    ? "Every dashboard is back to green."
+                    : "Select an open incident above to finish or start a new shift."}
                 </p>
               </div>
               <button
@@ -515,7 +728,7 @@ export function CommandGameSection() {
           ) : (
             <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
               {/* LEFT: Live Grafana + Loki + Services Panel (5 cols) */}
-              <div className="flex flex-col gap-4 p-5 sm:p-6 lg:col-span-5">
+              <div className="flex min-w-0 flex-col gap-4 p-5 sm:p-6 lg:col-span-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
                     role="tablist"
@@ -633,9 +846,9 @@ export function CommandGameSection() {
                         <span className="font-semibold text-foreground">Loki live stream</span>
                         <span>{resolved ? "Healthy" : "Errors firing"}</span>
                       </div>
-                      {(resolved ? scenario.healthyLogs : scenario.brokenLogs).map((log) => (
+                      {(resolved ? scenario.healthyLogs : scenario.brokenLogs).map((log, logIdx) => (
                         <div
-                          key={`${log.time}-${log.service}-${log.message}`}
+                          key={`${String(logIdx)}-${log.time}-${log.service}`}
                           className={cn(
                             "rounded-lg border px-2.5 py-2 leading-relaxed",
                             log.level === "error"
@@ -726,23 +939,34 @@ export function CommandGameSection() {
               </div>
 
               {/* RIGHT: Interactive Ops Shell (7 cols) */}
-              <div className="flex flex-col justify-between gap-5 p-5 sm:p-6 lg:col-span-7">
+              <div className="flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-6 lg:col-span-7">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="m-0 text-lg font-semibold leading-snug text-foreground sm:text-xl">
                       {scenario.title}
                     </h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowHint((prev) => !prev);
-                      }}
-                      aria-expanded={showHint}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-3 font-mono text-xs font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-                    >
-                      <Lightbulb className="size-3.5" aria-hidden="true" />
-                      <span>Metric hint</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHint((prev) => !prev);
+                        }}
+                        aria-expanded={showHint}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-3 font-mono text-xs font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+                      >
+                        <Lightbulb className="size-3.5" aria-hidden="true" />
+                        <span>Metric hint</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetCurrentIncident}
+                        aria-label={`Reset incident ${scenario.code}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-subtle px-3 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
+                      >
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
                   </div>
 
                   {showHint ? (
@@ -776,9 +1000,9 @@ export function CommandGameSection() {
                           <div className="font-semibold text-foreground">
                             <span className="text-primary">$</span> {entry.command}
                           </div>
-                          {entry.output.map((line) => (
+                          {entry.output.map((line, lineIdx) => (
                             <div
-                              key={line}
+                              key={`${String(entry.id)}-${String(lineIdx)}`}
                               className={cn(
                                 "break-words pl-3",
                                 entry.tone === "success"
@@ -814,6 +1038,7 @@ export function CommandGameSection() {
                         onChange={(e) => {
                           setInputValue(e.currentTarget.value);
                         }}
+                        onKeyDown={handleInputKeyDown}
                         disabled={resolved}
                         placeholder={`Type a command on ${scenario.host} (or click below)...`}
                         autoComplete="off"
@@ -876,7 +1101,7 @@ export function CommandGameSection() {
                             onClick={() => {
                               runCommand(cmd.command, cmd);
                             }}
-                            className="inline-flex min-h-9 items-center rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-left font-mono text-xs text-foreground transition-colors hover:border-primary hover:bg-surface-elevated"
+                            className="inline-flex min-h-9 max-w-full items-center break-words rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-left font-mono text-xs text-foreground transition-colors hover:border-primary hover:bg-surface-elevated"
                           >
                             {cmd.label}
                           </button>
@@ -897,7 +1122,7 @@ export function CommandGameSection() {
                             onClick={() => {
                               runCommand(cmd.command, cmd);
                             }}
-                            className="inline-flex min-h-9 items-center rounded-lg border border-border-strong bg-surface-elevated px-3 py-1.5 text-left font-mono text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                            className="inline-flex min-h-9 max-w-full items-center break-words rounded-lg border border-border-strong bg-surface-elevated px-3 py-1.5 text-left font-mono text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
                           >
                             {cmd.label}
                           </button>

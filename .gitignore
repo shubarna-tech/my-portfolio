@@ -5,6 +5,7 @@
 
 # next.js
 /.next/
+/.next-dev/
 /out/
 
 # production
@@ -28,6 +29,7 @@ pnpm-debug.log*
 /.impeccable/
 /review-evidence/
 /work.md
+/swarm.md
 /CONTEXT.md
 /PROMO-VIDEO-BRIEF.md
 /*.xlsx

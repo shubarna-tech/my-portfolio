@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import {
   motion,
   useMotionTemplate,
@@ -102,7 +102,7 @@ export function IncidentCard({
   );
 }
 
-export function IncidentPanel({
+export const IncidentPanel = memo(function IncidentPanel({
   incident,
   enterStart,
   start,
@@ -125,16 +125,19 @@ export function IncidentPanel({
   const pointerEvents = useTransform(travel.opacity, (value) =>
     value > 0.5 ? "auto" : "none",
   );
+  const visibility = useTransform(travel.opacity, (value) =>
+    value > 0.001 ? "visible" : "hidden",
+  );
   const rotateX = useTransform(pointerY, [-1, 1], [5, -5]);
   const rotateY = useTransform(pointerX, [-1, 1], [-6, 6]);
-  const sheenX = useTransform(pointerX, [-1, 1], [15, 85]);
-  const sheenY = useTransform(pointerY, [-1, 1], [15, 85]);
-  const sheenBackground = useMotionTemplate`radial-gradient(circle at ${sheenX}% ${sheenY}%, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0) 58%)`;
+  const sheenX = useTransform(pointerX, [-1, 1], [-17.5, 17.5]);
+  const sheenY = useTransform(pointerY, [-1, 1], [-17.5, 17.5]);
+  const sheenTransform = useMotionTemplate`translate3d(${sheenX}%, ${sheenY}%, 0)`;
 
   return (
     <motion.div
       className={styles.incidentPanelPosition}
-      style={{ ...travel, pointerEvents }}
+      style={{ ...travel, pointerEvents, visibility }}
     >
       <motion.div
         className={styles.incidentPanel}
@@ -143,14 +146,15 @@ export function IncidentPanel({
         <IncidentCardContent
           incident={incident}
           sheen={
-            <motion.div
-              className={styles.incidentPanelSheen}
-              aria-hidden="true"
-              style={{ background: sheenBackground }}
-            />
+            <div className={styles.incidentPanelSheen} aria-hidden="true">
+              <motion.div
+                className={styles.incidentPanelSheenGlow}
+                style={{ transform: sheenTransform }}
+              />
+            </div>
           }
         />
       </motion.div>
     </motion.div>
   );
-}
+});

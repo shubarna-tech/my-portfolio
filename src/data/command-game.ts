@@ -147,7 +147,10 @@ export const INCIDENT_SCENARIOS: readonly [
         label: "ss -tulpn",
         command: "ss -tulpn",
         kind: "inspect",
-        patterns: [/^(sudo\s+)?ss\s+-[a-z]*t[a-z]*l[a-z]*n/, /^(sudo\s+)?netstat\b/],
+        patterns: [
+          /^(sudo\s+)?ss\s+-(?=.*[tl])(?=.*n)[tulnpa]+$/,
+          /^(sudo\s+)?netstat\b/,
+        ],
         output: [
           "tcp  LISTEN  0  511  0.0.0.0:443  users:((\"nginx\",pid=982))",
           "# nothing listening on :8080",
@@ -248,7 +251,7 @@ export const INCIDENT_SCENARIOS: readonly [
         label: "df -h",
         command: "df -h",
         kind: "inspect",
-        patterns: [/^df(\s+-[a-z]*h[a-z]*)?$/],
+        patterns: [/^df(\s+-[a-z]*h[a-z]*)?(\s+\S+)?$/],
         output: [
           "Filesystem   Size  Used  Avail  Use%  Mounted on",
           "/dev/vda1     80G   79G   420M   99%  /",
@@ -260,7 +263,7 @@ export const INCIDENT_SCENARIOS: readonly [
         label: "docker system df",
         command: "docker system df",
         kind: "inspect",
-        patterns: [/^docker\s+system\s+df$/],
+        patterns: [/^docker\s+system\s+df(\s+-v)?$/],
         output: [
           "TYPE          TOTAL   ACTIVE   SIZE      RECLAIMABLE",
           "Images           29        4   31.2GB    26.8GB (85%)",
@@ -299,7 +302,10 @@ export const INCIDENT_SCENARIOS: readonly [
         label: "systemctl restart promtail",
         command: "systemctl restart promtail",
         kind: "fix",
-        patterns: [/^(sudo\s+)?systemctl\s+restart\s+promtail$/],
+        patterns: [
+          /^(sudo\s+)?systemctl\s+(restart|reload)\s+promtail$/,
+          /^(sudo\s+)?service\s+promtail\s+(restart|reload)$/,
+        ],
         output: [
           "promtail restarted, then immediately failed: no space left on device.",
         ],

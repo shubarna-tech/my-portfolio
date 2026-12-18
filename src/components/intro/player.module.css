@@ -114,6 +114,9 @@
   display: grid;
   gap: clamp(10px, 1.6svh, 18px);
   justify-items: start;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transform: translateZ(0);
 }
 
 .visualSlot {
@@ -137,6 +140,9 @@
   min-height: 0;
   display: grid;
   place-items: center;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transform: translateZ(0);
 }
 
 .visualItem :global(.intro-scene) {
@@ -150,6 +156,7 @@
   display: block;
   width: 100%;
   height: 100%;
+  backface-visibility: hidden;
 }
 
 .trayFallback {
@@ -265,6 +272,9 @@
   place-items: center;
   perspective: 1200px;
   pointer-events: none;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transform: translateZ(0);
 }
 
 .incidentPanel {
@@ -277,17 +287,21 @@
   padding-bottom: var(--card-depth);
   box-sizing: border-box;
   transform-style: preserve-3d;
+  backface-visibility: hidden;
   will-change: transform;
+  transform: translateZ(0);
 }
 
 .incidentPanelBacking,
 .incidentPanelFace {
   grid-area: 1 / 1;
   border-radius: var(--card-radius);
+  backface-visibility: hidden;
+  will-change: transform;
 }
 
 .incidentPanelBacking {
-  transform: translate(var(--card-depth), var(--card-depth));
+  transform: translate3d(var(--card-depth), var(--card-depth), -1px);
   background: linear-gradient(150deg, #edb08a, #c97850 58%, #9a492e);
   box-shadow: inset 0 2px 4px #f9cba6, 0 12px 28px #51251840;
   transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 220ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -297,6 +311,7 @@
   position: relative;
   overflow: hidden;
   min-height: 0;
+  transform: translate3d(0, 0, 0);
   padding: clamp(14px, 3.2cqw, 26px) clamp(14px, 3.4cqw, 28px);
   background: linear-gradient(155deg, #fffcf7, #fff8ef);
   color: #30221c;
@@ -308,12 +323,29 @@
 .incidentPanelSheen {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   border-radius: inherit;
   opacity: 0.45;
-  mix-blend-mode: soft-light;
   transition: opacity 220ms ease;
   z-index: 1;
+  backface-visibility: hidden;
+  will-change: opacity;
+  transform: translateZ(0);
+}
+
+.incidentPanelSheenGlow {
+  position: absolute;
+  inset: -50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0) 34%
+  );
+  backface-visibility: hidden;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -323,7 +355,7 @@
   }
 
   .incidentPanel:hover .incidentPanelBacking {
-    transform: translate(calc(var(--card-depth) + 2px), calc(var(--card-depth) + 2px));
+    transform: translate3d(calc(var(--card-depth) + 2px), calc(var(--card-depth) + 2px), -1px);
     box-shadow: inset 0 2px 4px #f9cba6, 0 18px 36px #5125184d;
   }
 
@@ -537,6 +569,9 @@
   gap: clamp(8px, 1.4svh, 16px);
   text-align: center;
   max-width: min(100%, 760px);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transform: translateZ(0);
 }
 
 .endingBeat .filmTitle {
@@ -911,6 +946,7 @@
   .incidentPanelFace,
   .incidentPanelBacking,
   .incidentPanelSheen,
+  .incidentPanelSheenGlow,
   .incidentPanelRow,
   .incidentPanelMark,
   .incidentPanelStatus,

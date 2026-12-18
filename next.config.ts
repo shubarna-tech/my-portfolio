@@ -1,12 +1,17 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
-const nextConfig: NextConfig = {
-  output: "export",
-  ...(process.env["NEXT_DIST_DIR"] ? { distDir: process.env["NEXT_DIST_DIR"] } : {}),
-  poweredByHeader: false,
-  images: {
-    unoptimized: true,
-  },
-};
+export default function nextConfig(phase: string): NextConfig {
+  const distDir =
+    process.env["NEXT_DIST_DIR"] ||
+    (phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next");
 
-export default nextConfig;
+  return {
+    output: "export",
+    distDir,
+    poweredByHeader: false,
+    images: {
+      unoptimized: true,
+    },
+  };
+}

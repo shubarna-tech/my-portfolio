@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import {
   motion,
@@ -68,7 +68,7 @@ function splitAccent(title: string, accent: string) {
   };
 }
 
-function BeatHeading({
+const BeatHeading = memo(function BeatHeading({
   time,
   enterStart,
   start,
@@ -98,9 +98,9 @@ function BeatHeading({
       <p className={styles.filmDetail}>{observation}</p>
     </motion.div>
   );
-}
+});
 
-function FilmEnding({ time }: { time: MotionValue<number> }) {
+const FilmEnding = memo(function FilmEnding({ time }: { time: MotionValue<number> }) {
   const closingTravel = useClosingTravel(
     time,
     CLOSING_ENTER_START,
@@ -127,7 +127,7 @@ function FilmEnding({ time }: { time: MotionValue<number> }) {
       </motion.div>
     </div>
   );
-}
+});
 
 export type ChapterId = "intro" | "pipeline" | "server" | "messaging" | "database";
 
@@ -152,6 +152,7 @@ export function IntroPlayer() {
   const runwayRef = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
   const [activeChapter, setActiveChapter] = useState<ChapterId | null>("intro");
+  const activeChapterRef = useRef<ChapterId | null>("intro");
 
   const { scrollYProgress } = useScroll({
     target: runwayRef,
@@ -165,6 +166,8 @@ export function IntroPlayer() {
 
   useMotionValueEvent(scrollYProgress, "change", (latest) => {
     const next = getActiveChapter(latest);
+    if (activeChapterRef.current === next) return;
+    activeChapterRef.current = next;
     setActiveChapter((prev) => (prev === next ? prev : next));
   });
 
@@ -181,8 +184,14 @@ export function IntroPlayer() {
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    rawPointerX.set(Math.max(-1, Math.min(1, nx)));
-    rawPointerY.set(Math.max(-1, Math.min(1, ny)));
+    const clampedX = Math.max(-1, Math.min(1, nx));
+    const clampedY = Math.max(-1, Math.min(1, ny));
+    if (Math.abs(rawPointerX.get() - clampedX) > 1e-4) {
+      rawPointerX.set(clampedX);
+    }
+    if (Math.abs(rawPointerY.get() - clampedY) > 1e-4) {
+      rawPointerY.set(clampedY);
+    }
   }
 
   function handleStagePointerLeave() {
