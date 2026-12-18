@@ -846,9 +846,14 @@ footer {
   .avatar-living-shadow {
     animation: avatarShadowStep 520ms ease-in-out infinite;
   }
-  .intro-copy:has([data-avatar-state="handed-off"]) :is(
-    .avatar-living-walk, .avatar-living-fix, .avatar-living-shadow, .hero-scroll-cue-chevron
+  [data-hero-first-screen][data-hero-paused="true"] :is(
+    .avatar-living-walk,
+    .avatar-living-fix,
+    .avatar-living-shadow,
+    .hero-scroll-cue-chevron,
+    .animate-pulse,
+    .animate-ping
   ) {
-    animation-play-state: paused;
+    animation-play-state: paused !important;
   }
 }

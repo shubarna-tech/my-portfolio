@@ -129,7 +129,17 @@ export function SiteHeader() {
     }
 
     const intersecting = new Set<SectionId>();
+    const sectionTops = new Map<SectionId, number>();
+    let cachedDocHeight = document.documentElement.scrollHeight;
     let rafId: number | null = null;
+
+    const refreshLayoutMetrics = () => {
+      cachedDocHeight = document.documentElement.scrollHeight;
+      const scrollY = window.scrollY;
+      for (const [id, el] of elements.entries()) {
+        sectionTops.set(id, el.getBoundingClientRect().top + scrollY);
+      }
+    };
 
     const commitHidden = (next: boolean) => {
       if (hiddenOnScrollRef.current !== next) {
@@ -146,22 +156,22 @@ export function SiteHeader() {
     };
 
     const updateActive = () => {
-      const firstPageThreshold = Math.max(420, window.innerHeight * 0.85);
-      commitHidden(window.scrollY > firstPageThreshold);
+      const scrollY = window.scrollY;
+      const innerHeight = window.innerHeight;
+      const firstPageThreshold = Math.max(420, innerHeight * 0.85);
+      commitHidden(scrollY > firstPageThreshold);
 
-      const doc = document.documentElement;
       const atBottom =
-        window.scrollY > 0 &&
-        window.innerHeight + window.scrollY >= doc.scrollHeight - 4;
+        scrollY > 0 && innerHeight + scrollY >= cachedDocHeight - 4;
 
       if (atBottom && elements.has("contact")) {
         commitActiveSection("contact");
         return;
       }
 
-      const triggerY = window.innerHeight * 0.45;
-      const workEl = elements.get("work");
-      if (workEl && workEl.getBoundingClientRect().top > triggerY) {
+      const triggerY = scrollY + innerHeight * 0.45;
+      const workTop = sectionTops.get("work");
+      if (workTop !== undefined && workTop > triggerY) {
         commitActiveSection(null);
         return;
       }
@@ -180,8 +190,8 @@ export function SiteHeader() {
 
       let lastPassed: SectionId | null = null;
       for (const link of NAV_LINKS) {
-        const el = elements.get(link.id);
-        if (el && el.getBoundingClientRect().top <= triggerY) {
+        const top = sectionTops.get(link.id);
+        if (top !== undefined && top <= triggerY) {
           lastPassed = link.id;
         }
       }
@@ -197,6 +207,18 @@ export function SiteHeader() {
         updateActive();
       });
     };
+
+    const handleResize = () => {
+      refreshLayoutMetrics();
+      scheduleUpdate();
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(handleResize)
+        : null;
+    resizeObserver?.observe(document.documentElement);
+    refreshLayoutMetrics();
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -235,15 +257,16 @@ export function SiteHeader() {
     };
 
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", handleResize, { passive: true });
     window.addEventListener("pointermove", handlePointerMove, { passive: true });
     document.documentElement.addEventListener("mouseleave", handlePointerLeave);
     scheduleUpdate();
 
     return () => {
       observer.disconnect();
+      resizeObserver?.disconnect();
       window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("resize", handleResize);
       window.removeEventListener("pointermove", handlePointerMove);
       document.documentElement.removeEventListener("mouseleave", handlePointerLeave);
       if (rafId !== null) {

@@ -123,6 +123,9 @@ export const IncidentPanel = memo(function IncidentPanel({
   const pointerEvents = useTransform(travel.opacity, (value) =>
     value > 0.5 ? "auto" : "none",
   );
+  const visibility = useTransform(travel.opacity, (value) =>
+    value <= 0.001 ? "hidden" : "visible",
+  );
   const rotateX = useTransform(pointerY, [-1, 1], [5, -5]);
   const rotateY = useTransform(pointerX, [-1, 1], [-6, 6]);
   const sheenX = useTransform(pointerX, [-1, 1], [-17.5, 17.5]);
@@ -132,7 +135,7 @@ export const IncidentPanel = memo(function IncidentPanel({
   return (
     <motion.div
       className={styles.incidentPanelPosition}
-      style={{ ...travel, pointerEvents }}
+      style={{ ...travel, pointerEvents, visibility }}
       data-incident-panel
     >
       <motion.div

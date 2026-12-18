@@ -477,11 +477,29 @@ const ScanFlowSvg = memo(function ScanFlowSvg({
   prefersReducedMotion: boolean;
   className: string;
 }): JSX.Element {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const isVisibleRef = useRef(true);
   const pathRef = useRef<SVGPathElement | null>(null);
   const dotRef = useRef<SVGCircleElement | null>(null);
 
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        isVisibleRef.current = entry.contentRect.width > 0;
+      }
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+
   const syncVisual = useCallback(
     (phaseValue: number) => {
+      if (!isVisibleRef.current) return;
       const nextSnap = deriveScanSnapshot(phaseValue, cveSimulated);
       const nextRatio = nextSnap.isBlocked
         ? layout.trivyStopRatio
@@ -512,6 +530,7 @@ const ScanFlowSvg = memo(function ScanFlowSvg({
 
   return (
     <svg
+      ref={svgRef}
       viewBox={layout.viewBox}
       className={className}
       data-scan-layout={layout.id}

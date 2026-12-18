@@ -68,14 +68,14 @@ export function HeroSection() {
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2.5 lg:justify-start">
               <a
                 href="#play"
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-strong bg-card/85 px-4 py-1.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-sm transition-colors hover:border-primary hover:text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-strong bg-card/95 px-4 py-1.5 text-sm font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <Terminal className="size-3.5 text-primary" aria-hidden="true" />
                 <span>Debug an outage</span>
               </a>
               <a
                 href="#notes"
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-strong bg-card/85 px-4 py-1.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-sm transition-colors hover:border-primary hover:text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-strong bg-card/95 px-4 py-1.5 text-sm font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <Lightbulb className="size-3.5 text-primary" aria-hidden="true" />
                 <span>DevOps tips &amp; ideas</span>

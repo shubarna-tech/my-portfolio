@@ -14,7 +14,7 @@ const clamp = (value: number) => Math.min(Math.max(value, 0), 1);
 const ramp = (time: number, start: number, duration: number) => clamp((time - start) / duration);
 const lerp = THREE.MathUtils.lerp;
 
-const ACTIVE_SCROLL_LIMIT = 0.245;
+const ACTIVE_SCROLL_LIMIT = 0.216;
 const EPSILON = 1e-4;
 
 function texture(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
@@ -54,20 +54,20 @@ function createArtwork() {
 
   const deploymentModule = new THREE.Group();
   scene.add(deploymentModule);
-  const enamel = new THREE.MeshPhysicalMaterial({ color: 0xa9442b, metalness: 0.12, roughness: 0.25, clearcoat: 0.8 });
-  const acrylic = new THREE.MeshPhysicalMaterial({ color: 0xdf8d68, metalness: 0.07, roughness: 0.3, clearcoat: 0.8 });
+  const enamel = new THREE.MeshStandardMaterial({ color: 0xa9442b, metalness: 0.14, roughness: 0.24 });
+  const acrylic = new THREE.MeshStandardMaterial({ color: 0xdf8d68, metalness: 0.08, roughness: 0.28 });
   const ceramic = new THREE.MeshStandardMaterial({ color: 0xf9efe0, roughness: 0.38 });
-  const tray = new THREE.Mesh(new RoundedBoxGeometry(2.55, 0.26, 1.72, 4, 0.11), enamel);
-  const inset = new THREE.Mesh(new RoundedBoxGeometry(2.32, 0.14, 1.49, 4, 0.066), acrylic);
+  const tray = new THREE.Mesh(new RoundedBoxGeometry(2.55, 0.26, 1.72, 2, 0.11), enamel);
+  const inset = new THREE.Mesh(new RoundedBoxGeometry(2.32, 0.14, 1.49, 2, 0.066), acrylic);
   inset.position.y = 0.14;
   deploymentModule.add(tray, inset);
 
-  const front = new THREE.Mesh(new RoundedBoxGeometry(2.55, 0.46, 0.22, 4, 0.10), enamel);
+  const front = new THREE.Mesh(new RoundedBoxGeometry(2.55, 0.46, 0.22, 2, 0.10), enamel);
   front.position.set(0, 0.26, 0.76);
   const back = front.clone();
   back.position.z = -0.76;
   deploymentModule.add(front, back);
-  const wallGeometry = new RoundedBoxGeometry(0.23, 0.43, 1.5, 4, 0.1);
+  const wallGeometry = new RoundedBoxGeometry(0.23, 0.43, 1.5, 2, 0.1);
   for (const side of [-1, 1]) {
     const edge = new THREE.Mesh(wallGeometry, enamel);
     edge.position.set(1.16 * side, 0.25, 0);
@@ -75,8 +75,8 @@ function createArtwork() {
   }
 
   const receipt = new THREE.Group();
-  const tile = new THREE.Mesh(new RoundedBoxGeometry(1.92, 1.24, 0.2, 4, 0.095), ceramic);
-  const backing = new THREE.Mesh(new RoundedBoxGeometry(1.91, 1.23, 0.12, 4, 0.055), acrylic);
+  const tile = new THREE.Mesh(new RoundedBoxGeometry(1.92, 1.24, 0.2, 2, 0.095), ceramic);
+  const backing = new THREE.Mesh(new RoundedBoxGeometry(1.91, 1.23, 0.12, 2, 0.055), acrylic);
   backing.position.set(0.08, -0.08, -0.18);
   backing.rotation.z = 0;
   receipt.add(backing, tile);
@@ -260,10 +260,8 @@ export default function IntroScene({
     function resize() {
       const { clientWidth: width, clientHeight: height } = hostElement;
       if (!width || !height) return;
-      const isMobile =
-        width < 768 || window.matchMedia("(pointer: coarse)").matches;
-      const dprCap = isMobile ? 1.5 : 2;
-      const pixelBudget = Math.sqrt(3_000_000 / (width * height));
+      const dprCap = 1.5;
+      const pixelBudget = Math.sqrt(1_800_000 / (width * height));
       const targetDpr = Math.max(
         1,
         Math.min(window.devicePixelRatio, dprCap, pixelBudget),

@@ -7,6 +7,7 @@ import {
   useMotionValue,
   useScroll,
   useSpring,
+  useTransform,
   type MotionValue,
 } from "motion/react";
 import { cn } from "@/lib/utils";
@@ -130,6 +131,8 @@ const FilmEnding = memo(function FilmEnding({ time }: { time: MotionValue<number
 
 export function IntroPlayer() {
   const runwayRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const stageRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const reduced = usePrefersReducedMotion();
 
   const { scrollYProgress } = useScroll({
@@ -149,10 +152,33 @@ export function IntroPlayer() {
     }
   }, [reduced, rawPointerX, rawPointerY]);
 
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const syncRect = () => {
+      const r = el.getBoundingClientRect();
+      stageRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+    };
+    syncRect();
+    const ro = new ResizeObserver(syncRect);
+    ro.observe(el);
+    window.addEventListener("resize", syncRect, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncRect);
+    };
+  }, []);
+
+  function handleStagePointerEnter(event: PointerEvent<HTMLDivElement>) {
+    if (reduced || event.pointerType === "touch") return;
+    const r = event.currentTarget.getBoundingClientRect();
+    stageRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+
   function handleStagePointerMove(event: PointerEvent<HTMLDivElement>) {
     if (reduced || event.pointerType === "touch") return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const rect = stageRectRef.current;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
     const clampedX = Math.max(-1, Math.min(1, nx));
@@ -175,6 +201,9 @@ export function IntroPlayer() {
     OPENING_HOLD_END,
     OPENING_EXIT_END,
   );
+  const openingVisibility = useTransform(openingVisual.opacity, (value) =>
+    value <= 0.001 ? "hidden" : "visible",
+  );
   const openingParts = splitAccent(OPENING_COPY.title, OPENING_COPY.accent);
 
   return (
@@ -189,8 +218,10 @@ export function IntroPlayer() {
           aria-label="DevOps incident walkthroughs"
         >
           <div
+            ref={stageRef}
             className={styles.stage}
             id="intro-film-stage"
+            onPointerEnter={handleStagePointerEnter}
             onPointerMove={handleStagePointerMove}
             onPointerLeave={handleStagePointerLeave}
           >
@@ -244,7 +275,10 @@ export function IntroPlayer() {
             ) : (
               <div className={styles.stageFrame} aria-hidden="true">
                 <div className={styles.copySlot}>
-                  <motion.div className={styles.copyItem} style={openingVisual}>
+                  <motion.div
+                    className={styles.copyItem}
+                    style={{ ...openingVisual, visibility: openingVisibility }}
+                  >
                     <p className={styles.filmTitle}>
                       {openingParts.before}
                       <span>{openingParts.accent}</span>
@@ -269,7 +303,10 @@ export function IntroPlayer() {
                 </div>
 
                 <div className={styles.visualSlot}>
-                  <motion.div className={styles.visualItem} style={openingVisual}>
+                  <motion.div
+                    className={styles.visualItem}
+                    style={{ ...openingVisual, visibility: openingVisibility }}
+                  >
                     <IntroScene
                       time={scrollYProgress}
                       pointerX={pointerX}

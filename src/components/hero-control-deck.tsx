@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Flame,
   RotateCcw,
@@ -8,6 +8,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { useAvatarHandoff } from "@/lib/avatar-handoff";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,8 @@ const RECOVERY_LINES = [
 
 export function HeroControlDeck() {
   const reducedMotion = usePrefersReducedMotion();
+  const handoff = useAvatarHandoff();
+  const trafficSvgRef = useRef<SVGSVGElement | null>(null);
   const [blades, setBlades] = useState<readonly ServerBlade[]>(INITIAL_BLADES);
   const [statusMessage, setStatusMessage] = useState<string>(
     "All 4 nodes humming. Dare to deploy on Friday?",
@@ -66,6 +69,30 @@ export function HeroControlDeck() {
           : downCount === 3
             ? "38.10%"
             : "0.00% 🔥";
+
+  useEffect(() => {
+    const syncTrafficSvg = () => {
+      const svg = trafficSvgRef.current;
+      if (!svg) return;
+      const shouldPause =
+        reducedMotion ||
+        handoff === "companion" ||
+        document.visibilityState === "hidden";
+      if (shouldPause) {
+        if (typeof svg.pauseAnimations === "function") {
+          svg.pauseAnimations();
+        }
+      } else if (typeof svg.unpauseAnimations === "function") {
+        svg.unpauseAnimations();
+      }
+    };
+
+    syncTrafficSvg();
+    document.addEventListener("visibilitychange", syncTrafficSvg);
+    return () => {
+      document.removeEventListener("visibilitychange", syncTrafficSvg);
+    };
+  }, [handoff, reducedMotion]);
 
   useEffect(() => {
     if (!shakingId) return;
@@ -151,10 +178,10 @@ export function HeroControlDeck() {
   return (
     <div
       className={cn(
-        "relative w-full max-w-[540px] rounded-[26px] border p-4 text-left shadow-[0_24px_60px_-20px_rgba(24,20,16,0.28)] backdrop-blur-md transition-colors duration-200 sm:p-5 dark:shadow-[0_28px_64px_-20px_rgba(0,0,0,0.72)]",
+        "relative w-full max-w-[540px] rounded-[26px] border p-4 text-left shadow-[0_20px_48px_-20px_rgba(24,20,16,0.24)] transition-colors duration-200 sm:p-5 dark:shadow-[0_24px_54px_-20px_rgba(0,0,0,0.68)]",
         allHealthy
-          ? "border-border-strong/80 bg-card/94 dark:bg-[#191b22]/94"
-          : "border-[#c9411b]/70 bg-[#fff8f5]/95 dark:border-[#ec6d49]/70 dark:bg-[#22191a]/95",
+          ? "border-border-strong/80 bg-card/96 dark:bg-[#191b22]/96"
+          : "border-[#c9411b]/70 bg-[#fff8f5]/98 dark:border-[#ec6d49]/70 dark:bg-[#22191a]/98",
       )}
       aria-label="Interactive mini server rack toy"
     >
@@ -204,6 +231,7 @@ export function HeroControlDeck() {
           </span>
         </div>
         <svg
+          ref={trafficSvgRef}
           aria-hidden="true"
           viewBox="0 0 420 22"
           className="mt-1.5 h-5 w-full"

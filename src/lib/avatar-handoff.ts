@@ -26,7 +26,22 @@ function computeModeFromElement(element: Element | null): AvatarHandoffMode {
   return rect.bottom <= 0 ? "companion" : "hero";
 }
 
+function syncHeroPausedAttribute(mode: AvatarHandoffMode): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const el = observedElement?.isConnected
+    ? observedElement
+    : document.querySelector(HERO_SELECTOR);
+  if (!el) {
+    return;
+  }
+  const paused = mode === "companion" || document.visibilityState === "hidden";
+  el.setAttribute("data-hero-paused", paused ? "true" : "false");
+}
+
 function commitHandoffMode(next: AvatarHandoffMode): void {
+  syncHeroPausedAttribute(next);
   if (currentHandoffMode === next) {
     return;
   }

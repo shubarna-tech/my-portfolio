@@ -297,7 +297,6 @@
   grid-area: 1 / 1;
   border-radius: var(--card-radius);
   backface-visibility: hidden;
-  will-change: transform;
 }
 
 .incidentPanelBacking {
