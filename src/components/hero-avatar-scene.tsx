@@ -182,30 +182,39 @@ export function HeroAvatarScene() {
         DevOps thought or tip.
       </figcaption>
 
-      {/* Subtle floating DevOps craft whispers scattered in the wide airy field (desktop/tablet) */}
-      <div
+      {/* Subtle floating DevOps craft whispers rendered as decorative SVG (WCAG contrast clean) */}
+      <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 hidden overflow-hidden md:block"
+        viewBox="0 0 1160 340"
+        preserveAspectRatio="xMidYMid slice"
+        className="pointer-events-none absolute inset-0 hidden h-full w-full select-none md:block"
       >
-        {FLOATING_WHISPERS.map((item) => (
-          <span
-            key={item.label}
-            className={cn(
-              "hero-whisper-item absolute select-none whitespace-nowrap font-mono text-[12px] font-medium tracking-[-0.01em] text-muted-foreground",
-              !staticMode && "hero-whisper-float",
-            )}
-            style={{
-              top: item.top,
-              left: item.left,
-              opacity: item.opacity,
-              transform: `rotate(${item.rotate})`,
-              animationDelay: item.delay,
-            }}
-          >
-            {item.label}
-          </span>
-        ))}
-      </div>
+        {FLOATING_WHISPERS.map((item) => {
+          const x = (parseFloat(item.left) / 100) * 1160;
+          const y = (parseFloat(item.top) / 100) * 340;
+          const deg = parseFloat(item.rotate);
+          return (
+            <g
+              key={item.label}
+              className={cn(!staticMode && "hero-whisper-float")}
+              style={{ animationDelay: item.delay }}
+            >
+              <text
+                x={x}
+                y={y}
+                transform={`rotate(${String(deg)} ${String(x)} ${String(y)})`}
+                fill="currentColor"
+                fillOpacity={item.opacity}
+                fontSize="12"
+                fontFamily="var(--font-mono), ui-monospace, monospace"
+                className="text-muted-foreground"
+              >
+                {item.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
 
       {/* Central Heroic Portrait Stage */}
       <div className="relative z-10 flex items-center justify-center pt-1">
@@ -295,7 +304,7 @@ export function HeroAvatarScene() {
             data-avatar-tip=""
             role="region"
             aria-label={`${visibleTip.category} from Shubarna`}
-            className="absolute bottom-[calc(100%+6px)] left-1/2 z-30 w-[min(300px,calc(100vw-32px))] -translate-x-1/2 rounded-2xl border border-border-strong bg-[#faf8f4] p-3.5 text-left text-[#201e1b] shadow-[0_18px_36px_-10px_rgba(32,30,27,0.22)] dark:border-[rgba(244,242,236,0.24)] dark:bg-[#232730] dark:text-[#f4f2ec] dark:shadow-[0_20px_42px_-10px_rgba(0,0,0,0.72)]"
+            className="absolute bottom-[calc(100%+6px)] left-1/2 z-30 w-[min(290px,calc(100vw-32px))] -translate-x-1/2 rounded-2xl border border-border-strong bg-[#faf8f4] p-3.5 text-left text-[#201e1b] shadow-[0_18px_36px_-10px_rgba(32,30,27,0.22)] md:bottom-auto md:left-[calc(100%+18px)] md:top-[16%] md:translate-x-0 dark:border-[rgba(244,242,236,0.24)] dark:bg-[#232730] dark:text-[#f4f2ec] dark:shadow-[0_20px_42px_-10px_rgba(0,0,0,0.72)]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center rounded-full bg-[#fbf0eb] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[#8c280d] dark:bg-[#4b2920] dark:text-[#ffc2ae]">

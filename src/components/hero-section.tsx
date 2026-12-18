@@ -36,8 +36,13 @@ export function HeroSection() {
             </h1>
 
             <p className="lead">
-              {SITE_CONFIG.role} in {SITE_CONFIG.location}.{" "}
-              {SITE_CONFIG.heroIntro}
+              <span className="block">
+                {SITE_CONFIG.role} in {SITE_CONFIG.location}.
+              </span>
+              <span className="block">
+                I build repeatable cloud environments, harden release pipelines,
+                and trace production failures down to root cause.
+              </span>
             </p>
 
             <div className="intro-buttons">
