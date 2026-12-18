@@ -176,8 +176,7 @@ export function AboutWorkspace() {
             className="block aspect-[16/11] w-full overflow-hidden rounded-lg border border-border bg-card"
           >
             <title id={svgTitleId}>
-              Linux Operations Workspace showing {activeItem.paneLabel} for{" "}
-              {activeItem.title}
+              {`Linux Operations Workspace showing ${activeItem.paneLabel} for ${activeItem.title}`}
             </title>
 
             <defs>
