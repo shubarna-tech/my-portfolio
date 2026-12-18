@@ -121,9 +121,13 @@ function createArtwork() {
 
 export default function IntroScene({
   time,
+  pointerX,
+  pointerY,
   fallback,
 }: {
   time: MotionValue<number>;
+  pointerX?: MotionValue<number> | undefined;
+  pointerY?: MotionValue<number> | undefined;
   fallback: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -167,13 +171,15 @@ export default function IntroScene({
       const openLift = enter(ramp(elapsed, 0, 0.14));
       const tuck = glide(ramp(elapsed, 0.185, 0.055));
 
+      const px = pointerX ? pointerX.get() : 0;
+      const py = pointerY ? pointerY.get() : 0;
       deploymentModule.visible = true;
       shadow.visible = true;
       deploymentModule.position.set(0, -0.46, 0);
       deploymentModule.scale.setScalar(1);
       deploymentModule.rotation.set(
-        lerp(0.2, 0.24, openLift),
-        lerp(-0.22, -0.1, openLift),
+        lerp(0.2, 0.24, openLift) - py * 0.14,
+        lerp(-0.22, -0.1, openLift) + px * 0.22,
         lerp(-0.08, -0.05, openLift),
       );
 
@@ -275,11 +281,15 @@ export default function IntroScene({
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
     renderer.domElement.addEventListener("webglcontextrestored", handleContextRestored);
 
-    const unsubscribe = time.on("change", scheduleDraw);
+    const unsubscribeTime = time.on("change", scheduleDraw);
+    const unsubscribePointerX = pointerX?.on("change", scheduleDraw);
+    const unsubscribePointerY = pointerY?.on("change", scheduleDraw);
     resize();
 
     return () => {
-      unsubscribe();
+      unsubscribeTime();
+      unsubscribePointerX?.();
+      unsubscribePointerY?.();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       renderer.domElement.removeEventListener("webglcontextrestored", handleContextRestored);
@@ -312,7 +322,7 @@ export default function IntroScene({
       renderer.domElement.remove();
       delete element.dataset.webgl;
     };
-  }, [time]);
+  }, [time, pointerX, pointerY]);
 
   return (
     <div className="intro-scene" ref={host} aria-hidden="true">

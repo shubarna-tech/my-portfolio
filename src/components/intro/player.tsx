@@ -1,12 +1,20 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
-import { motion, useScroll, type MotionValue } from "motion/react";
+import {
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useScroll,
+  useSpring,
+  type MotionValue,
+} from "motion/react";
 import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { IncidentCard, IncidentPanel } from "./incident-panel";
 import {
+  HEADLINE_IN_OFFSET,
   useBeatHeadlineTravel,
   useClosingTravel,
   useOpeningHeadlineTravel,
@@ -121,14 +129,78 @@ function FilmEnding({ time }: { time: MotionValue<number> }) {
   );
 }
 
+export type ChapterId = "intro" | "pipeline" | "server" | "messaging" | "database";
+
+const CHAPTERS: readonly { id: ChapterId; label: string; target: number }[] = [
+  { id: "intro", label: "Intro", target: OPENING_HOLD_END * 0.5 },
+  { id: "pipeline", label: "Pipeline", target: (beats[0].start + beats[0].end) / 2 },
+  { id: "server", label: "Server", target: (beats[1].start + beats[1].end) / 2 },
+  { id: "messaging", label: "Messaging", target: (beats[2].start + beats[2].end) / 2 },
+  { id: "database", label: "Database", target: (beats[3].start + beats[3].end) / 2 },
+];
+
+function getActiveChapter(progress: number): ChapterId | null {
+  if (progress < beats[0].enterStart + HEADLINE_IN_OFFSET) return "intro";
+  if (progress < beats[1].enterStart + HEADLINE_IN_OFFSET) return "pipeline";
+  if (progress < beats[2].enterStart + HEADLINE_IN_OFFSET) return "server";
+  if (progress < beats[3].enterStart + HEADLINE_IN_OFFSET) return "messaging";
+  if (progress < CLOSING_ENTER_START) return "database";
+  return null;
+}
+
 export function IntroPlayer() {
   const runwayRef = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
+  const [activeChapter, setActiveChapter] = useState<ChapterId | null>("intro");
 
   const { scrollYProgress } = useScroll({
     target: runwayRef,
     offset: ["start start", "end end"],
   });
+
+  const rawPointerX = useMotionValue(0);
+  const rawPointerY = useMotionValue(0);
+  const pointerX = useSpring(rawPointerX, { stiffness: 140, damping: 22 });
+  const pointerY = useSpring(rawPointerY, { stiffness: 140, damping: 22 });
+
+  useMotionValueEvent(scrollYProgress, "change", (latest) => {
+    const next = getActiveChapter(latest);
+    setActiveChapter((prev) => (prev === next ? prev : next));
+  });
+
+  useEffect(() => {
+    if (reduced) {
+      rawPointerX.set(0);
+      rawPointerY.set(0);
+    }
+  }, [reduced, rawPointerX, rawPointerY]);
+
+  function handleStagePointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (reduced || event.pointerType === "touch") return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+    rawPointerX.set(Math.max(-1, Math.min(1, nx)));
+    rawPointerY.set(Math.max(-1, Math.min(1, ny)));
+  }
+
+  function handleStagePointerLeave() {
+    rawPointerX.set(0);
+    rawPointerY.set(0);
+  }
+
+  function scrollToChapter(targetProgress: number) {
+    const runway = runwayRef.current;
+    if (!runway) return;
+    const rect = runway.getBoundingClientRect();
+    const runwayTop = rect.top + window.scrollY;
+    const travelDistance = Math.max(0, rect.height - window.innerHeight);
+    window.scrollTo({
+      top: runwayTop + targetProgress * travelDistance,
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }
 
   const openingVisual = useOpeningTravel(
     scrollYProgress,
@@ -152,7 +224,12 @@ export function IntroPlayer() {
           className={styles.player}
           aria-label="DevOps incident walkthroughs"
         >
-          <div className={styles.stage} id="intro-film-stage">
+          <div
+            className={styles.stage}
+            id="intro-film-stage"
+            onPointerMove={handleStagePointerMove}
+            onPointerLeave={handleStagePointerLeave}
+          >
             <div className={styles.background} aria-hidden="true" />
             {reduced ? (
               <div className={styles.storyboard}>
@@ -185,7 +262,7 @@ export function IntroPlayer() {
                             {beat.observation}
                           </p>
                         </div>
-                        <IncidentCard incident={beat.incident} />
+                        <IncidentCard incident={beat.incident} focusableRows />
                       </div>
                     );
                   })}
@@ -230,6 +307,8 @@ export function IntroPlayer() {
                   <motion.div className={styles.visualItem} style={openingVisual}>
                     <IntroScene
                       time={scrollYProgress}
+                      pointerX={pointerX}
+                      pointerY={pointerY}
                       fallback={<TrayArtwork />}
                     />
                   </motion.div>
@@ -243,6 +322,8 @@ export function IntroPlayer() {
                       end={beat.end}
                       exitEnd={beat.exitEnd}
                       time={scrollYProgress}
+                      pointerX={pointerX}
+                      pointerY={pointerY}
                     />
                   ))}
                 </div>
@@ -261,9 +342,34 @@ export function IntroPlayer() {
             </figcaption>
           )}
         </figure>
-        <a href="#work" className={styles.skipIntro}>
-          Skip intro
-        </a>
+        <div className={styles.bottomRail}>
+          {!reduced && (
+            <nav className={styles.chapterStepper} aria-label="Intro chapters">
+              {CHAPTERS.map((chapter) => {
+                const active = activeChapter === chapter.id;
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    className={cn(
+                      styles.chapterButton,
+                      active && styles.chapterButtonActive,
+                    )}
+                    aria-current={active ? "step" : undefined}
+                    onClick={() => {
+                      scrollToChapter(chapter.target);
+                    }}
+                  >
+                    {chapter.label}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+          <a href="#work" className={styles.skipIntro}>
+            Skip intro
+          </a>
+        </div>
       </div>
     </div>
   );

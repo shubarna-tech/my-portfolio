@@ -139,6 +139,16 @@ function Sparkline({
 
 type TelemetryTab = "metrics" | "logs" | "services";
 
+const TELEMETRY_TABS: readonly {
+  readonly id: TelemetryTab;
+  readonly label: string;
+  readonly Icon: typeof Activity;
+}[] = [
+  { id: "metrics", label: "Metrics", Icon: Activity },
+  { id: "logs", label: "Loki logs", Icon: FileText },
+  { id: "services", label: "Services", Icon: Server },
+];
+
 export function CommandGameSection() {
   const reducedMotion = useReducedMotion() ?? false;
 
@@ -169,6 +179,35 @@ export function CommandGameSection() {
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
   const restartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Record<TelemetryTab, HTMLButtonElement | null>>({
+    metrics: null,
+    logs: null,
+    services: null,
+  });
+
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % TELEMETRY_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + TELEMETRY_TABS.length) % TELEMETRY_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TELEMETRY_TABS.length - 1;
+    }
+
+    if (nextIndex === null) return;
+    const nextTab = TELEMETRY_TABS[nextIndex];
+    if (!nextTab) return;
+
+    event.preventDefault();
+    setTelemetryTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
+  };
 
   // Live Grafana metric ticker + SLO drain while shift is active
   useEffect(() => {
@@ -339,7 +378,10 @@ export function CommandGameSection() {
             <p className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent-foreground">
               Playable incident sim
             </p>
-            <h2 id="play-heading" className="m-0 text-balance">
+            <h2
+              id="play-heading"
+              className="m-0 text-[clamp(2.25rem,4vw,3.75rem)] font-[680] leading-[1.08] tracking-[-0.055em] text-balance text-foreground"
+            >
               Debug a live <em>outage.</em>
             </h2>
             <p className="mt-4 mb-0 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
@@ -480,22 +522,25 @@ export function CommandGameSection() {
                     aria-label="Observability views"
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-subtle p-1"
                   >
-                    {(
-                      [
-                        { id: "metrics", label: "Metrics", Icon: Activity },
-                        { id: "logs", label: "Loki logs", Icon: FileText },
-                        { id: "services", label: "Services", Icon: Server },
-                      ] as const
-                    ).map(({ id, label, Icon }) => {
+                    {TELEMETRY_TABS.map(({ id, label, Icon }, index) => {
                       const active = telemetryTab === id;
                       return (
                         <button
                           key={id}
+                          ref={(el) => {
+                            tabRefs.current[id] = el;
+                          }}
+                          id={`telemetry-tab-${id}`}
                           type="button"
                           role="tab"
                           aria-selected={active}
+                          aria-controls="telemetry-tabpanel"
+                          tabIndex={active ? 0 : -1}
                           onClick={() => {
                             setTelemetryTab(id);
+                          }}
+                          onKeyDown={(event) => {
+                            handleTabKeyDown(event, index);
                           }}
                           className={cn(
                             "inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 font-mono text-xs font-semibold transition-colors",
@@ -533,117 +578,123 @@ export function CommandGameSection() {
                   {scenario.alertSummary}
                 </p>
 
-                {telemetryTab === "metrics" ? (
-                  <div className="flex flex-col gap-3">
-                    {scenario.metrics.map((metric) => {
-                      const values = series[metric.id] ?? [0];
-                      const latest = values[values.length - 1] ?? 0;
-                      const tone = resolved ? "ok" : metric.brokenSeverity;
-                      return (
-                        <div
-                          key={metric.id}
-                          className={cn(
-                            "rounded-xl border p-3 transition-colors",
-                            tone === "critical"
-                              ? "border-primary/45 bg-accent/40"
-                              : "border-border bg-surface-subtle/70"
-                          )}
-                        >
-                          <div className="mb-1.5 flex items-baseline justify-between gap-2 font-mono text-xs">
-                            <span className="font-semibold text-foreground">
-                              {metric.label}
-                            </span>
-                            <span
-                              className={cn(
-                                "font-semibold tabular-nums",
-                                tone === "critical"
-                                  ? "text-primary"
-                                  : tone === "warn"
-                                    ? "text-amber-700 dark:text-amber-400"
-                                    : "text-[#15803d] dark:text-[#4ade80]"
-                              )}
-                            >
-                              {String(latest)}
-                              {metric.unit}
-                            </span>
-                          </div>
-                          <Sparkline
-                            values={values}
-                            max={metric.max}
-                            tone={tone}
-                            label={`${metric.label}: currently ${String(latest)}${metric.unit}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : telemetryTab === "logs" ? (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle/70 p-3 font-mono text-xs">
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span className="font-semibold text-foreground">Loki live stream</span>
-                      <span>{resolved ? "Healthy" : "Errors firing"}</span>
-                    </div>
-                    {(resolved ? scenario.healthyLogs : scenario.brokenLogs).map((log) => (
-                      <div
-                        key={`${log.time}-${log.service}-${log.message}`}
-                        className={cn(
-                          "rounded-lg border px-2.5 py-2 leading-relaxed",
-                          log.level === "error"
-                            ? "border-primary/45 bg-accent/40 text-foreground"
-                            : log.level === "warn"
-                              ? "border-amber-500/40 bg-amber-500/10 text-foreground"
-                              : "border-[#15803d]/40 bg-[#15803d]/10 text-foreground dark:border-[#4ade80]/40 dark:bg-[#4ade80]/10"
-                        )}
-                      >
-                        <div className="mb-0.5 flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-foreground">{log.time}</span>
-                          <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-muted-foreground">
-                            {log.service}
-                          </span>
-                        </div>
-                        <div className="break-words text-muted-foreground">{log.message}</div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2.5">
-                    {scenario.services.map((svc) => {
-                      const status = resolved ? "UP" : svc.brokenStatus;
-                      const detail = resolved ? svc.healthyDetail : svc.brokenDetail;
-                      return (
-                        <div
-                          key={svc.name}
-                          className={cn(
-                            "rounded-xl border p-3 font-mono text-xs",
-                            status === "DOWN"
-                              ? "border-primary/45 bg-accent/40"
-                              : status === "DEGRADED"
-                                ? "border-amber-500/40 bg-amber-500/10"
+                <div
+                  id="telemetry-tabpanel"
+                  role="tabpanel"
+                  aria-labelledby={`telemetry-tab-${telemetryTab}`}
+                >
+                  {telemetryTab === "metrics" ? (
+                    <div className="flex flex-col gap-3">
+                      {scenario.metrics.map((metric) => {
+                        const values = series[metric.id] ?? [0];
+                        const latest = values[values.length - 1] ?? 0;
+                        const tone = resolved ? "ok" : metric.brokenSeverity;
+                        return (
+                          <div
+                            key={metric.id}
+                            className={cn(
+                              "rounded-xl border p-3 transition-colors",
+                              tone === "critical"
+                                ? "border-primary/45 bg-accent/40"
                                 : "border-border bg-surface-subtle/70"
+                            )}
+                          >
+                            <div className="mb-1.5 flex items-baseline justify-between gap-2 font-mono text-xs">
+                              <span className="font-semibold text-foreground">
+                                {metric.label}
+                              </span>
+                              <span
+                                className={cn(
+                                  "font-semibold tabular-nums",
+                                  tone === "critical"
+                                    ? "text-primary"
+                                    : tone === "warn"
+                                      ? "text-amber-700 dark:text-amber-400"
+                                      : "text-[#15803d] dark:text-[#4ade80]"
+                                )}
+                              >
+                                {String(latest)}
+                                {metric.unit}
+                              </span>
+                            </div>
+                            <Sparkline
+                              values={values}
+                              max={metric.max}
+                              tone={tone}
+                              label={`${metric.label}: currently ${String(latest)}${metric.unit}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : telemetryTab === "logs" ? (
+                    <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle/70 p-3 font-mono text-xs">
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span className="font-semibold text-foreground">Loki live stream</span>
+                        <span>{resolved ? "Healthy" : "Errors firing"}</span>
+                      </div>
+                      {(resolved ? scenario.healthyLogs : scenario.brokenLogs).map((log) => (
+                        <div
+                          key={`${log.time}-${log.service}-${log.message}`}
+                          className={cn(
+                            "rounded-lg border px-2.5 py-2 leading-relaxed",
+                            log.level === "error"
+                              ? "border-primary/45 bg-accent/40 text-foreground"
+                              : log.level === "warn"
+                                ? "border-amber-500/40 bg-amber-500/10 text-foreground"
+                                : "border-[#15803d]/40 bg-[#15803d]/10 text-foreground dark:border-[#4ade80]/40 dark:bg-[#4ade80]/10"
                           )}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground">{svc.name}</span>
-                            <span
-                              className={cn(
-                                "rounded px-1.5 py-0.5 font-semibold",
-                                status === "DOWN"
-                                  ? "bg-accent text-accent-foreground"
-                                  : status === "DEGRADED"
-                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                                    : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
-                              )}
-                            >
-                              {status}
+                          <div className="mb-0.5 flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-foreground">{log.time}</span>
+                            <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-muted-foreground">
+                              {log.service}
                             </span>
                           </div>
-                          <div className="mt-1 text-muted-foreground">{svc.role}</div>
-                          <div className="mt-1.5 text-foreground">{detail}</div>
+                          <div className="break-words text-muted-foreground">{log.message}</div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {scenario.services.map((svc) => {
+                        const status = resolved ? "UP" : svc.brokenStatus;
+                        const detail = resolved ? svc.healthyDetail : svc.brokenDetail;
+                        return (
+                          <div
+                            key={svc.name}
+                            className={cn(
+                              "rounded-xl border p-3 font-mono text-xs",
+                              status === "DOWN"
+                                ? "border-primary/45 bg-accent/40"
+                                : status === "DEGRADED"
+                                  ? "border-amber-500/40 bg-amber-500/10"
+                                  : "border-border bg-surface-subtle/70"
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">{svc.name}</span>
+                              <span
+                                className={cn(
+                                  "rounded px-1.5 py-0.5 font-semibold",
+                                  status === "DOWN"
+                                    ? "bg-accent text-accent-foreground"
+                                    : status === "DEGRADED"
+                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                      : "bg-[#15803d]/15 text-[#166534] dark:bg-[#4ade80]/15 dark:text-[#4ade80]"
+                                )}
+                              >
+                                {status}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-muted-foreground">{svc.role}</div>
+                            <div className="mt-1.5 text-foreground">{detail}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 {/* Discovered clues notebook */}
                 <div className="rounded-xl border border-border bg-surface-subtle/60 p-3.5">

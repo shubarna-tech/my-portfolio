@@ -59,9 +59,9 @@ function CloudDiagram({
     <g>
       {/* Outer dashed VPC / IAM perimeter */}
       <rect
-        x="148"
+        x="142"
         y="40"
-        width="314"
+        width="324"
         height="148"
         rx="14"
         fill="var(--background)"
@@ -73,9 +73,9 @@ function CloudDiagram({
 
       {/* VPC / IAM boundary badge */}
       <rect
-        x="160"
+        x="154"
         y="48"
-        width="126"
+        width="144"
         height="20"
         rx="6"
         fill="var(--surface-elevated)"
@@ -84,7 +84,7 @@ function CloudDiagram({
       />
       {/* Lock glyph (non-color marker) */}
       <rect
-        x="168"
+        x="162"
         y="56.5"
         width="7"
         height="5.5"
@@ -94,13 +94,13 @@ function CloudDiagram({
         strokeWidth="1.2"
       />
       <path
-        d="M 169.5 56.5 V 54.5 A 2 2 0 0 1 173.5 54.5 V 56.5"
+        d="M 163.5 56.5 V 54.5 A 2 2 0 0 1 167.5 54.5 V 56.5"
         fill="none"
         stroke="var(--muted-foreground)"
         strokeWidth="1.2"
       />
       <text
-        x="180"
+        x="174"
         y="61.5"
         fill="var(--muted-foreground)"
         fontSize="9"
@@ -113,9 +113,9 @@ function CloudDiagram({
 
       {/* Ingress source node */}
       <rect
-        x="18"
+        x="16"
         y="84"
-        width="82"
+        width="76"
         height="52"
         rx="10"
         fill="var(--surface-elevated)"
@@ -123,7 +123,7 @@ function CloudDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="59"
+        x="54"
         y="106"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -133,7 +133,7 @@ function CloudDiagram({
         Ingress
       </text>
       <text
-        x="59"
+        x="54"
         y="122"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -145,7 +145,7 @@ function CloudDiagram({
 
       {/* Terracotta ingress path */}
       <motion.path
-        d="M 100 110 H 192"
+        d="M 92 110 H 184"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2.2"
@@ -157,18 +157,18 @@ function CloudDiagram({
 
       {/* Perimeter gate pill */}
       <rect
-        x="121"
+        x="110"
         y="99"
-        width="54"
+        width="58"
         height="22"
         rx="11"
         fill="var(--accent)"
         stroke="var(--primary)"
         strokeWidth="1.4"
       />
-      <CheckMark x={132} y={110} color="var(--accent-foreground)" />
+      <CheckMark x={121} y={110} color="var(--accent-foreground)" />
       <text
-        x="154"
+        x="146"
         y="113.5"
         textAnchor="middle"
         fill="var(--accent-foreground)"
@@ -182,9 +182,9 @@ function CloudDiagram({
 
       {/* Compute node */}
       <rect
-        x="196"
+        x="188"
         y="80"
-        width="108"
+        width="116"
         height="60"
         rx="10"
         fill="var(--surface-elevated)"
@@ -193,7 +193,7 @@ function CloudDiagram({
       />
       <circle cx="291" cy="92" r="3.5" fill="var(--primary)" />
       <text
-        x="210"
+        x="200"
         y="104"
         fill="var(--foreground)"
         fontSize="11.5"
@@ -202,7 +202,7 @@ function CloudDiagram({
         Compute
       </text>
       <text
-        x="210"
+        x="200"
         y="121"
         fill="var(--muted-foreground)"
         fontSize="9.5"
@@ -213,14 +213,14 @@ function CloudDiagram({
 
       {/* Internal IAM-scoped path */}
       <path
-        d="M 304 110 H 340"
+        d="M 304 110 H 336"
         fill="none"
         stroke="var(--healthy)"
         strokeWidth="1.8"
         markerEnd={`url(#${arrowHealthyId})`}
       />
       <text
-        x="324"
+        x="320"
         y="101"
         textAnchor="middle"
         fill="var(--healthy)"
@@ -233,9 +233,9 @@ function CloudDiagram({
 
       {/* Storage node */}
       <rect
-        x="344"
+        x="340"
         y="80"
-        width="104"
+        width="118"
         height="60"
         rx="10"
         fill="var(--surface-elevated)"
@@ -243,16 +243,16 @@ function CloudDiagram({
         strokeWidth="1.25"
       />
       <rect
-        x="408"
+        x="418"
         y="87"
-        width="32"
+        width="30"
         height="14"
         rx="7"
         fill="var(--healthy-bg)"
       />
-      <CheckMark x={424} y={94} />
+      <CheckMark x={433} y={94} />
       <text
-        x="358"
+        x="352"
         y="104"
         fill="var(--foreground)"
         fontSize="11.5"
@@ -261,7 +261,7 @@ function CloudDiagram({
         Storage
       </text>
       <text
-        x="358"
+        x="352"
         y="121"
         fill="var(--muted-foreground)"
         fontSize="9.5"
@@ -272,14 +272,14 @@ function CloudDiagram({
 
       {/* Footer note */}
       <text
-        x="305"
+        x="304"
         y="174"
         textAnchor="middle"
         fill="var(--muted-foreground)"
         fontSize="9.5"
         style={{ fontFamily: "var(--font-mono)" }}
       >
-        Least-privilege IAM roles · Consistent host firewall rules
+        Least-privilege IAM · Consistent firewall rules
       </text>
     </g>
   );
@@ -296,31 +296,31 @@ function CicdDiagram({
 }) {
   const pathTransition = getPathTransition(reducedMotion);
   const stages = [
-    { label: "Test", sub: ".NET unit", x: 18 },
-    { label: "SAST", sub: "SonarQube", x: 100 },
-    { label: "Trivy", sub: "CVE scan", x: 182 },
-    { label: "Secrets", sub: "Gitleaks", x: 264 },
+    { label: "Test", sub: ".NET unit", x: 16 },
+    { label: "SAST", sub: "SonarQube", x: 95 },
+    { label: "Trivy", sub: "CVE scan", x: 174 },
+    { label: "Secrets", sub: "Gitleaks", x: 253 },
   ] as const;
 
   return (
     <g>
       {/* Grouping bracket over checks */}
       <path
-        d="M 22 68 V 60 H 328 V 68"
+        d="M 20 68 V 60 H 318 V 68"
         fill="none"
         stroke="var(--border-strong)"
         strokeWidth="1.2"
       />
       <rect
-        x="114"
+        x="104"
         y="50"
-        width="122"
+        width="130"
         height="18"
         rx="5"
         fill="var(--surface-subtle)"
       />
       <text
-        x="175"
+        x="169"
         y="62"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -338,7 +338,7 @@ function CicdDiagram({
           <g key={stage.label}>
             {prevStage ? (
               <line
-                x1={prevStage.x + 68}
+                x1={prevStage.x + 69}
                 y1="106"
                 x2={stage.x - 3}
                 y2="106"
@@ -350,18 +350,18 @@ function CicdDiagram({
           <rect
             x={stage.x}
             y="80"
-            width="68"
+            width="69"
             height="52"
             rx="9"
             fill="var(--surface-elevated)"
             stroke="var(--border-strong)"
             strokeWidth="1.25"
           />
-          <circle cx={stage.x + 55} cy="91" r="6" fill="var(--healthy-bg)" />
-          <CheckMark x={stage.x + 55} y={91} />
+          <circle cx={stage.x + 56} cy="90" r="5.5" fill="var(--healthy-bg)" />
+          <CheckMark x={stage.x + 56} y={90} />
           <text
-            x={stage.x + 10}
-            y="104"
+            x={stage.x + 9}
+            y="107"
             fill="var(--foreground)"
             fontSize="11"
             fontWeight="600"
@@ -369,8 +369,8 @@ function CicdDiagram({
             {stage.label}
           </text>
             <text
-              x={stage.x + 10}
-              y="120"
+              x={stage.x + 9}
+              y="122"
               fill="var(--muted-foreground)"
               fontSize="9"
               style={{ fontFamily: "var(--font-mono)" }}
@@ -383,7 +383,7 @@ function CicdDiagram({
 
       {/* Terracotta gate rail */}
       <motion.path
-        d="M 332 106 H 390"
+        d="M 322 106 H 376"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2.2"
@@ -395,9 +395,9 @@ function CicdDiagram({
 
       {/* Terracotta gate check node */}
       <rect
-        x="345"
+        x="331"
         y="83"
-        width="34"
+        width="38"
         height="46"
         rx="9"
         fill="var(--accent)"
@@ -405,15 +405,15 @@ function CicdDiagram({
         strokeWidth="1.75"
       />
       <path
-        d="M 362 93 L 370 96.5 V 103 C 370 108 366.5 112 362 114 C 357.5 112 354 108 354 103 V 96.5 Z"
+        d="M 350 93 L 358 96.5 V 103 C 358 108 354.5 112 350 114 C 345.5 112 342 108 342 103 V 96.5 Z"
         fill="var(--primary)"
         fillOpacity="0.16"
         stroke="var(--primary)"
         strokeWidth="1.4"
       />
-      <CheckMark x={362} y={103} color="var(--primary)" />
+      <CheckMark x={350} y={103} color="var(--primary)" />
       <text
-        x="362"
+        x="350"
         y="124"
         textAnchor="middle"
         fill="var(--accent-foreground)"
@@ -427,20 +427,20 @@ function CicdDiagram({
 
       {/* Registry destination */}
       <rect
-        x="394"
+        x="380"
         y="80"
-        width="68"
+        width="84"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
         stroke="var(--border-strong)"
         strokeWidth="1.25"
       />
-      <circle cx="449" cy="91" r="6" fill="var(--healthy-bg)" />
-      <CheckMark x={449} y={91} />
+      <circle cx="451" cy="90" r="5.5" fill="var(--healthy-bg)" />
+      <CheckMark x={451} y={90} />
       <text
-        x="404"
-        y="104"
+        x="390"
+        y="107"
         fill="var(--foreground)"
         fontSize="11"
         fontWeight="600"
@@ -448,8 +448,8 @@ function CicdDiagram({
         Registry
       </text>
       <text
-        x="404"
-        y="120"
+        x="390"
+        y="122"
         fill="var(--muted-foreground)"
         fontSize="9"
         style={{ fontFamily: "var(--font-mono)" }}
@@ -495,9 +495,9 @@ function ContainersDiagram({
       {layers.map((layer) => (
         <g key={layer.label}>
           <rect
-            x="22"
+            x="18"
             y={layer.y}
-            width="156"
+            width="160"
             height="30"
             rx="7"
             fill={layer.active ? "var(--accent)" : "var(--surface-elevated)"}
@@ -505,7 +505,7 @@ function ContainersDiagram({
             strokeWidth={layer.active ? "1.6" : "1.25"}
           />
           <rect
-            x="30"
+            x="27"
             y={layer.y + 7}
             width="16"
             height="16"
@@ -513,7 +513,7 @@ function ContainersDiagram({
             fill={layer.active ? "var(--primary)" : "var(--muted)"}
           />
           <text
-            x="38"
+            x="35"
             y={layer.y + 18.5}
             textAnchor="middle"
             fill={layer.active ? "var(--primary-foreground)" : "var(--muted-foreground)"}
@@ -524,7 +524,7 @@ function ContainersDiagram({
             {layer.step}
           </text>
           <text
-            x="54"
+            x="51"
             y={layer.y + 18.5}
             fill={layer.active ? "var(--accent-foreground)" : "var(--foreground)"}
             fontSize="10.5"
@@ -547,13 +547,13 @@ function ContainersDiagram({
 
       {/* Bracket from stacked slabs to CI Runner */}
       <path
-        d="M 182 71 H 190 V 147 H 182"
+        d="M 182 71 H 189 V 147 H 182"
         fill="none"
         stroke="var(--border-strong)"
         strokeWidth="1.25"
       />
       <motion.path
-        d="M 190 109 H 206"
+        d="M 189 109 H 203"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2"
@@ -565,9 +565,9 @@ function ContainersDiagram({
 
       {/* CI Runner node */}
       <rect
-        x="210"
+        x="206"
         y="83"
-        width="74"
+        width="84"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
@@ -575,7 +575,7 @@ function ContainersDiagram({
         strokeWidth="1.5"
       />
       <text
-        x="247"
+        x="248"
         y="105"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -585,7 +585,7 @@ function ContainersDiagram({
         CI Runner
       </text>
       <text
-        x="247"
+        x="248"
         y="121"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -597,7 +597,7 @@ function ContainersDiagram({
 
       {/* Connector CI Runner -> Registry */}
       <motion.path
-        d="M 284 109 H 299"
+        d="M 290 109 H 302"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2"
@@ -609,7 +609,7 @@ function ContainersDiagram({
 
       {/* Registry node */}
       <rect
-        x="303"
+        x="306"
         y="83"
         width="72"
         height="52"
@@ -619,7 +619,7 @@ function ContainersDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="339"
+        x="342"
         y="105"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -629,7 +629,7 @@ function ContainersDiagram({
         Registry
       </text>
       <text
-        x="339"
+        x="342"
         y="121"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -641,7 +641,7 @@ function ContainersDiagram({
 
       {/* Connector Registry -> Compose */}
       <path
-        d="M 375 109 H 390"
+        d="M 378 109 H 390"
         fill="none"
         stroke="var(--healthy)"
         strokeWidth="1.8"
@@ -652,18 +652,18 @@ function ContainersDiagram({
       <rect
         x="394"
         y="83"
-        width="68"
+        width="70"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
         stroke="var(--healthy)"
         strokeWidth="1.4"
       />
-      <circle cx="449" cy="94" r="6" fill="var(--healthy-bg)" />
-      <CheckMark x={449} y={94} />
+      <circle cx="451" cy="93" r="5.5" fill="var(--healthy-bg)" />
+      <CheckMark x={451} y={93} />
       <text
         x="404"
-        y="105"
+        y="109"
         fill="var(--foreground)"
         fontSize="10.5"
         fontWeight="600"
@@ -672,7 +672,7 @@ function ContainersDiagram({
       </text>
       <text
         x="404"
-        y="121"
+        y="124"
         fill="var(--healthy)"
         fontSize="9"
         style={{ fontFamily: "var(--font-mono)" }}
@@ -682,7 +682,7 @@ function ContainersDiagram({
 
       {/* Caption */}
       <text
-        x="336"
+        x="335"
         y="164"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -845,9 +845,9 @@ function MonitoringDiagram({ reducedMotion }: { reducedMotion: boolean }) {
 
       {/* Timestamp badge locked to cursor */}
       <rect
-        x={cursorX - 42}
+        x={cursorX - 44}
         y="175"
-        width="84"
+        width="88"
         height="19"
         rx="9.5"
         fill="var(--accent)"
@@ -886,9 +886,9 @@ function SecurityDiagram({
     <g>
       {/* Client */}
       <rect
-        x="18"
+        x="16"
         y="80"
-        width="70"
+        width="66"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
@@ -896,7 +896,7 @@ function SecurityDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="53"
+        x="49"
         y="103"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -906,7 +906,7 @@ function SecurityDiagram({
         Client
       </text>
       <text
-        x="53"
+        x="49"
         y="119"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -918,9 +918,9 @@ function SecurityDiagram({
 
       {/* Client -> FortiGate */}
       <line
-        x1="88"
+        x1="82"
         y1="106"
-        x2="108"
+        x2="100"
         y2="106"
         stroke="var(--border-strong)"
         strokeWidth="1.5"
@@ -929,9 +929,9 @@ function SecurityDiagram({
 
       {/* FortiGate / IPsec */}
       <rect
-        x="112"
+        x="104"
         y="74"
-        width="100"
+        width="98"
         height="64"
         rx="10"
         fill="var(--surface-elevated)"
@@ -939,7 +939,7 @@ function SecurityDiagram({
         strokeWidth="1.35"
       />
       <text
-        x="162"
+        x="153"
         y="101"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -949,7 +949,7 @@ function SecurityDiagram({
         FortiGate
       </text>
       <text
-        x="162"
+        x="153"
         y="118"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -961,7 +961,7 @@ function SecurityDiagram({
 
       {/* Terracotta :443 pass path */}
       <motion.path
-        d="M 212 94 C 242 94, 248 72, 288 72"
+        d="M 202 94 C 232 94, 238 72, 274 72"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2.2"
@@ -973,9 +973,9 @@ function SecurityDiagram({
 
       {/* :443 pass badge */}
       <rect
-        x="227"
-        y="50"
-        width="48"
+        x="212"
+        y="48"
+        width="54"
         height="19"
         rx="9.5"
         fill="var(--accent)"
@@ -983,8 +983,8 @@ function SecurityDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="251"
-        y="62.5"
+        x="239"
+        y="60.5"
         textAnchor="middle"
         fill="var(--accent-foreground)"
         fontSize="8.5"
@@ -996,9 +996,9 @@ function SecurityDiagram({
 
       {/* Nginx TLS node */}
       <rect
-        x="292"
+        x="278"
         y="46"
-        width="76"
+        width="90"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
@@ -1006,7 +1006,7 @@ function SecurityDiagram({
         strokeWidth="1.5"
       />
       <text
-        x="330"
+        x="323"
         y="69"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -1016,7 +1016,7 @@ function SecurityDiagram({
         Nginx TLS
       </text>
       <text
-        x="330"
+        x="323"
         y="85"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -1030,7 +1030,7 @@ function SecurityDiagram({
       <line
         x1="368"
         y1="72"
-        x2="389"
+        x2="386"
         y2="72"
         stroke="var(--healthy)"
         strokeWidth="1.8"
@@ -1039,20 +1039,20 @@ function SecurityDiagram({
 
       {/* Service node */}
       <rect
-        x="393"
+        x="390"
         y="46"
-        width="69"
+        width="74"
         height="52"
         rx="9"
         fill="var(--surface-elevated)"
         stroke="var(--healthy)"
         strokeWidth="1.4"
       />
-      <circle cx="449" cy="57" r="6" fill="var(--healthy-bg)" />
-      <CheckMark x={449} y={57} />
+      <circle cx="451" cy="56" r="5.5" fill="var(--healthy-bg)" />
+      <CheckMark x={451} y={56} />
       <text
-        x="403"
-        y="69"
+        x="400"
+        y="72"
         fill="var(--foreground)"
         fontSize="10.5"
         fontWeight="600"
@@ -1060,8 +1060,8 @@ function SecurityDiagram({
         Service
       </text>
       <text
-        x="403"
-        y="85"
+        x="400"
+        y="87"
         fill="var(--healthy)"
         fontSize="9"
         style={{ fontFamily: "var(--font-mono)" }}
@@ -1071,7 +1071,7 @@ function SecurityDiagram({
 
       {/* Blocked unused port path */}
       <path
-        d="M 212 118 C 242 118, 248 142, 288 142"
+        d="M 202 118 C 232 118, 238 142, 274 142"
         fill="none"
         stroke="var(--border-strong)"
         strokeWidth="1.5"
@@ -1080,9 +1080,9 @@ function SecurityDiagram({
 
       {/* Blocked port node with X marker */}
       <rect
-        x="292"
+        x="278"
         y="122"
-        width="170"
+        width="186"
         height="40"
         rx="9"
         fill="var(--surface-elevated)"
@@ -1091,20 +1091,20 @@ function SecurityDiagram({
         strokeWidth="1.25"
       />
       <circle
-        cx="312"
+        cx="298"
         cy="142"
         r="8.5"
         fill="var(--destructive)"
         fillOpacity="0.14"
       />
       <path
-        d="M 308.5 138.5 L 315.5 145.5 M 315.5 138.5 L 308.5 145.5"
+        d="M 294.5 138.5 L 301.5 145.5 M 301.5 138.5 L 294.5 145.5"
         stroke="var(--destructive)"
         strokeWidth="1.75"
         strokeLinecap="round"
       />
       <text
-        x="328"
+        x="315"
         y="139"
         fill="var(--foreground)"
         fontSize="10"
@@ -1113,7 +1113,7 @@ function SecurityDiagram({
         Unused port blocked
       </text>
       <text
-        x="328"
+        x="315"
         y="153"
         fill="var(--muted-foreground)"
         fontSize="8.5"
@@ -1142,9 +1142,9 @@ function AutomationDiagram({
     <g>
       {/* Clock trigger node */}
       <rect
-        x="18"
+        x="16"
         y="78"
-        width="88"
+        width="86"
         height="58"
         rx="10"
         fill="var(--accent)"
@@ -1153,7 +1153,7 @@ function AutomationDiagram({
       />
       {/* Clock glyph */}
       <circle
-        cx="36"
+        cx="34"
         cy="98"
         r="7.5"
         fill="var(--surface-elevated)"
@@ -1161,7 +1161,7 @@ function AutomationDiagram({
         strokeWidth="1.4"
       />
       <path
-        d="M 36 94 V 98.5 L 39 100.5"
+        d="M 34 94 V 98.5 L 37 100.5"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="1.4"
@@ -1169,7 +1169,7 @@ function AutomationDiagram({
         strokeLinejoin="round"
       />
       <text
-        x="50"
+        x="48"
         y="101.5"
         fill="var(--accent-foreground)"
         fontSize="11"
@@ -1178,7 +1178,7 @@ function AutomationDiagram({
         cron
       </text>
       <text
-        x="62"
+        x="59"
         y="121"
         textAnchor="middle"
         fill="var(--accent-foreground)"
@@ -1190,7 +1190,7 @@ function AutomationDiagram({
 
       {/* Trigger arrow */}
       <motion.path
-        d="M 106 107 H 134"
+        d="M 102 107 H 126"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="2.1"
@@ -1202,9 +1202,9 @@ function AutomationDiagram({
 
       {/* Cycle loop container */}
       <rect
-        x="138"
+        x="130"
         y="44"
-        width="186"
+        width="184"
         height="126"
         rx="14"
         fill="var(--background)"
@@ -1216,7 +1216,7 @@ function AutomationDiagram({
 
       {/* Terraform node (top of cycle) */}
       <rect
-        x="182"
+        x="173"
         y="54"
         width="98"
         height="34"
@@ -1226,7 +1226,7 @@ function AutomationDiagram({
         strokeWidth="1.4"
       />
       <text
-        x="231"
+        x="222"
         y="70"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -1236,7 +1236,7 @@ function AutomationDiagram({
         Terraform
       </text>
       <text
-        x="231"
+        x="222"
         y="82"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -1248,7 +1248,7 @@ function AutomationDiagram({
 
       {/* Bash node (bottom-left of cycle) */}
       <rect
-        x="148"
+        x="140"
         y="126"
         width="76"
         height="34"
@@ -1258,7 +1258,7 @@ function AutomationDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="186"
+        x="178"
         y="142"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -1268,7 +1268,7 @@ function AutomationDiagram({
         Bash
       </text>
       <text
-        x="186"
+        x="178"
         y="154"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -1280,7 +1280,7 @@ function AutomationDiagram({
 
       {/* Ansible node (bottom-right of cycle) */}
       <rect
-        x="238"
+        x="228"
         y="126"
         width="76"
         height="34"
@@ -1290,7 +1290,7 @@ function AutomationDiagram({
         strokeWidth="1.25"
       />
       <text
-        x="276"
+        x="266"
         y="142"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -1300,7 +1300,7 @@ function AutomationDiagram({
         Ansible
       </text>
       <text
-        x="276"
+        x="266"
         y="154"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -1312,28 +1312,28 @@ function AutomationDiagram({
 
       {/* Cycle loop arrows: Terraform -> Ansible -> Bash -> Terraform */}
       <path
-        d="M 280 76 Q 294 98 283 122"
+        d="M 271 76 Q 285 98 274 122"
         fill="none"
         stroke="var(--primary)"
         strokeWidth="1.6"
         markerEnd={`url(#${arrowPrimaryId})`}
       />
       <path
-        d="M 238 143 H 228"
+        d="M 228 143 H 220"
         fill="none"
         stroke="var(--border-strong)"
         strokeWidth="1.5"
         markerEnd={`url(#${arrowId})`}
       />
       <path
-        d="M 178 126 Q 168 98 180 76"
+        d="M 170 126 Q 160 98 171 76"
         fill="none"
         stroke="var(--border-strong)"
         strokeWidth="1.5"
         markerEnd={`url(#${arrowId})`}
       />
       <text
-        x="231"
+        x="222"
         y="110"
         textAnchor="middle"
         fill="var(--muted-foreground)"
@@ -1346,7 +1346,7 @@ function AutomationDiagram({
 
       {/* Cycle -> Verified Host state */}
       <path
-        d="M 324 107 H 352"
+        d="M 314 107 H 338"
         fill="none"
         stroke="var(--healthy)"
         strokeWidth="2"
@@ -1355,9 +1355,9 @@ function AutomationDiagram({
 
       {/* Verified Idempotent Host State node */}
       <rect
-        x="356"
+        x="342"
         y="74"
-        width="106"
+        width="122"
         height="66"
         rx="10"
         fill="var(--surface-elevated)"
@@ -1365,16 +1365,16 @@ function AutomationDiagram({
         strokeWidth="1.5"
       />
       <rect
-        x="366"
+        x="356"
         y="83"
-        width="86"
+        width="94"
         height="17"
         rx="8.5"
         fill="var(--healthy-bg)"
       />
-      <CheckMark x={376} y={91.5} />
+      <CheckMark x={368} y={91.5} />
       <text
-        x="414"
+        x="410"
         y="94.5"
         textAnchor="middle"
         fill="var(--healthy)"
@@ -1386,7 +1386,7 @@ function AutomationDiagram({
         IDEMPOTENT
       </text>
       <text
-        x="409"
+        x="403"
         y="116"
         textAnchor="middle"
         fill="var(--foreground)"
@@ -1396,7 +1396,7 @@ function AutomationDiagram({
         Host state
       </text>
       <text
-        x="409"
+        x="403"
         y="131"
         textAnchor="middle"
         fill="var(--muted-foreground)"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -45,9 +45,9 @@ interface RoutingNode {
 }
 
 const ROUTING_NODES: readonly RoutingNode[] = [
-  { id: "dns", label: "DNS", sublabel: "internal.zone", x: 302, y: 60 },
+  { id: "dns", label: "DNS", sublabel: "internal.zone", x: 298, y: 60 },
   { id: "firewall", label: "Firewall", sublabel: "policy + IPsec", x: 428, y: 60 },
-  { id: "nginx", label: "Nginx", sublabel: "TLS :443", x: 302, y: 126 },
+  { id: "nginx", label: "Nginx", sublabel: "TLS :443", x: 298, y: 126 },
   { id: "service", label: "Service", sublabel: ".NET api", x: 428, y: 126 },
 ] as const;
 
@@ -91,6 +91,7 @@ function PaneActiveBadge({
 
 export function AboutWorkspace() {
   const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [hoveredPane, setHoveredPane] = useState<WorkspacePaneId | null>(null);
   const reducedMotion = usePrefersReducedMotion();
   const transition = getIllustrationTransition(reducedMotion);
   const dotGridId = useId();
@@ -104,6 +105,52 @@ export function AboutWorkspace() {
 
   const activePane: WorkspacePaneId = activeItem.pane;
   const activeNumber = String(activeIndex + 1).padStart(2, "0");
+
+  const selectPane = (pane: WorkspacePaneId) => {
+    const matchingIndices = PRODUCTION_WORK.reduce<number[]>(
+      (indices, item, index) => {
+        if (item.pane === pane) {
+          indices.push(index);
+        }
+        return indices;
+      },
+      [],
+    );
+
+    const firstIndex = matchingIndices[0];
+    if (firstIndex === undefined) {
+      return;
+    }
+
+    if (activePane !== pane || matchingIndices.length <= 1) {
+      setActiveIndex(firstIndex);
+      return;
+    }
+
+    const currentPosition = matchingIndices.indexOf(activeIndex);
+    const nextPosition = (currentPosition + 1) % matchingIndices.length;
+    const nextIndex = matchingIndices[nextPosition];
+    if (nextIndex !== undefined) {
+      setActiveIndex(nextIndex);
+    }
+  };
+
+  const handlePaneKeyDown = (
+    event: KeyboardEvent<SVGGElement>,
+    pane: WorkspacePaneId,
+  ) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectPane(pane);
+    }
+  };
+
+  const getPaneOpacity = (pane: WorkspacePaneId) => {
+    if (activePane === pane) {
+      return 1;
+    }
+    return hoveredPane === pane ? 0.94 : 0.74;
+  };
 
   return (
     <div className="mt-7 grid grid-cols-1 gap-6 min-[900px]:grid-cols-12 min-[900px]:items-start min-[900px]:gap-8">
@@ -127,15 +174,15 @@ export function AboutWorkspace() {
               className={cn(
                 "group flex min-h-12 w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 isActive
-                  ? "border-primary bg-accent/65 text-foreground"
-                  : "border-border bg-card/75 text-foreground hover:border-border-strong hover:bg-surface-subtle",
+                  ? "border-primary bg-accent text-foreground ring-1 ring-primary/25"
+                  : "border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle",
               )}
             >
               <span
                 aria-hidden="true"
                 className={cn(
                   "mt-0.5 shrink-0 font-mono text-xs font-semibold tabular-nums",
-                  isActive ? "text-primary" : "text-muted-foreground",
+                  isActive ? "text-accent-foreground" : "text-muted-foreground",
                 )}
               >
                 {rowNumber}
@@ -153,25 +200,34 @@ export function AboutWorkspace() {
                   {item.paneLabel}
                 </span>
               </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 size-2 shrink-0 rounded-full transition-colors",
+                  isActive
+                    ? "bg-primary"
+                    : "bg-transparent group-hover:bg-border-strong",
+                )}
+              />
             </button>
           );
         })}
       </div>
 
       <div className="min-w-0 min-[900px]:col-span-7">
-        <div className="rounded-xl border border-border bg-surface-subtle/85 p-3 sm:p-4">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
-            <span className="font-mono text-[0.75rem] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="rounded-xl border border-border bg-surface-subtle p-3 sm:p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <span className="font-mono text-[0.75rem] font-semibold uppercase tracking-wider text-foreground/80">
               Linux Operations Workspace
             </span>
             <span className="font-mono text-[0.75rem] text-muted-foreground">
-              Illustrative example
+              Click a pane or task
             </span>
           </div>
 
           <svg
             viewBox="0 0 560 385"
-            role="img"
+            role="group"
             aria-labelledby={svgTitleId}
             className="block aspect-[16/11] w-full overflow-hidden rounded-lg border border-border bg-card"
           >
@@ -205,9 +261,25 @@ export function AboutWorkspace() {
 
             {/* Pane 1: Terminal / Runner */}
             <motion.g
+              role="button"
+              tabIndex={0}
+              aria-pressed={activePane === "terminal"}
+              onClick={() => {
+                selectPane("terminal");
+              }}
+              onKeyDown={(event) => {
+                handlePaneKeyDown(event, "terminal");
+              }}
+              onMouseEnter={() => {
+                setHoveredPane("terminal");
+              }}
+              onMouseLeave={() => {
+                setHoveredPane((prev) => (prev === "terminal" ? null : prev));
+              }}
               initial={false}
-              animate={{ opacity: activePane === "terminal" ? 1 : 0.45 }}
+              animate={{ opacity: getPaneOpacity("terminal") }}
               transition={transition}
+              className="cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <rect
                 x={16}
@@ -302,9 +374,25 @@ export function AboutWorkspace() {
 
             {/* Pane 2: Routing Sketch */}
             <motion.g
+              role="button"
+              tabIndex={0}
+              aria-pressed={activePane === "routing"}
+              onClick={() => {
+                selectPane("routing");
+              }}
+              onKeyDown={(event) => {
+                handlePaneKeyDown(event, "routing");
+              }}
+              onMouseEnter={() => {
+                setHoveredPane("routing");
+              }}
+              onMouseLeave={() => {
+                setHoveredPane((prev) => (prev === "routing" ? null : prev));
+              }}
               initial={false}
-              animate={{ opacity: activePane === "routing" ? 1 : 0.45 }}
+              animate={{ opacity: getPaneOpacity("routing") }}
               transition={transition}
+              className="cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <rect
                 x={286}
@@ -340,7 +428,7 @@ export function AboutWorkspace() {
 
               {/* Hop connectors: DNS -> Firewall -> Nginx -> Service */}
               <path
-                d="M 398 81 L 424 81"
+                d="M 402 81 L 424 81"
                 fill="none"
                 stroke={
                   activePane === "routing"
@@ -359,7 +447,7 @@ export function AboutWorkspace() {
               />
 
               <path
-                d="M 476 102 L 476 114 L 350 114 L 350 122"
+                d="M 480 102 L 480 114 L 350 114 L 350 122"
                 fill="none"
                 stroke={
                   activePane === "routing"
@@ -378,7 +466,7 @@ export function AboutWorkspace() {
               />
 
               <path
-                d="M 398 147 L 424 147"
+                d="M 402 147 L 424 147"
                 fill="none"
                 stroke={
                   activePane === "routing"
@@ -402,7 +490,7 @@ export function AboutWorkspace() {
                   transform={`translate(${String(node.x)}, ${String(node.y)})`}
                 >
                   <rect
-                    width={96}
+                    width={104}
                     height={42}
                     rx={8}
                     fill={
@@ -448,9 +536,25 @@ export function AboutWorkspace() {
 
             {/* Pane 3: Timeline (Synchronized Loki log bar + Prometheus CPU curve) */}
             <motion.g
+              role="button"
+              tabIndex={0}
+              aria-pressed={activePane === "timeline"}
+              onClick={() => {
+                selectPane("timeline");
+              }}
+              onKeyDown={(event) => {
+                handlePaneKeyDown(event, "timeline");
+              }}
+              onMouseEnter={() => {
+                setHoveredPane("timeline");
+              }}
+              onMouseLeave={() => {
+                setHoveredPane((prev) => (prev === "timeline" ? null : prev));
+              }}
               initial={false}
-              animate={{ opacity: activePane === "timeline" ? 1 : 0.45 }}
+              animate={{ opacity: getPaneOpacity("timeline") }}
               transition={transition}
+              className="cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <rect
                 x={16}
@@ -519,8 +623,8 @@ export function AboutWorkspace() {
               <line x1={146} y1={257} x2={146} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
               <line x1={194} y1={257} x2={194} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
               <line x1={248} y1={257} x2={248} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
-              <line x1={402} y1={257} x2={402} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
-              <line x1={468} y1={257} x2={468} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
+              <line x1={476} y1={257} x2={476} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
+              <line x1={504} y1={257} x2={504} y2={271} stroke="var(--border-strong)" strokeWidth={2} />
 
               {/* Synchronized error burst at 09:41 */}
               <rect
@@ -617,23 +721,23 @@ export function AboutWorkspace() {
               </text>
             </motion.g>
           </svg>
-        </div>
 
-        <div
-          role="status"
-          className="mt-3 min-h-[92px] rounded-lg border border-border bg-card/85 px-4 py-3"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <p className="m-0 font-mono text-xs font-semibold uppercase tracking-wider text-accent-foreground">
-              {activeNumber} · {activeItem.paneLabel}
+          <div
+            role="status"
+            className="mt-2.5 min-h-[84px] rounded-lg border border-border bg-card px-3.5 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <p className="m-0 font-mono text-xs font-semibold uppercase tracking-wider text-accent-foreground">
+                {activeNumber} · {activeItem.paneLabel}
+              </p>
+              <code className="rounded border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-xs text-foreground">
+                {activeItem.focusCommand}
+              </code>
+            </div>
+            <p className="prose-measure mt-1.5 mb-0 text-sm leading-relaxed text-pretty text-foreground">
+              {activeItem.action}
             </p>
-            <code className="font-mono text-xs text-foreground">
-              {activeItem.focusCommand}
-            </code>
           </div>
-          <p className="prose-measure mt-1.5 mb-0 text-sm leading-relaxed text-pretty text-muted-foreground">
-            {activeItem.action}
-          </p>
         </div>
 
         <div className="mt-2.5 flex justify-end">

@@ -190,11 +190,11 @@ export function WorkStories() {
                   value={story.id}
                   id={story.id}
                   className={cn(
-                    "case-story scroll-mt-24 rounded-2xl! border! border-border! bg-card/90 shadow-sm transition-colors data-[state=open]:border-primary/55!",
+                    "case-story scroll-mt-24 rounded-2xl! border! border-border! bg-card/90 shadow-sm transition-[border-color,box-shadow,transform,background-color] duration-200 ease-out hover:border-primary/60! hover:shadow-md motion-safe:data-[state=closed]:hover:-translate-y-0.5 focus-within:border-primary/60! data-[state=open]:border-primary/55! data-[state=open]:shadow-md",
                     isFeatured && "lg:col-span-2"
                   )}
                 >
-                  <AccordionTrigger className="case-story-trigger w-full items-start! gap-4! rounded-2xl! border-0! p-4! hover:no-underline! focus-visible:outline-offset-[-3px]! sm:p-6!">
+                  <AccordionTrigger className="case-story-trigger w-full cursor-pointer items-start! gap-4! rounded-2xl! border-0! p-4! hover:no-underline! focus-visible:outline-offset-[-3px]! group-hover/accordion-trigger:**:data-[slot=accordion-trigger-icon]:text-primary sm:p-6!">
                     {isFeatured ? (
                       <span className="grid min-w-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-12 lg:items-center lg:gap-7">
                         <StoryTriggerCopy story={story} isFeatured />

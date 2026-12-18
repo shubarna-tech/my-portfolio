@@ -50,6 +50,7 @@ export function SiteHeader() {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [cvOpen, setCvOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
+  const [hiddenOnScroll, setHiddenOnScroll] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "fallback">("idle");
   const reducedMotion = usePrefersReducedMotion();
   const contactBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -84,6 +85,9 @@ export function SiteHeader() {
     let rafId: number | null = null;
 
     const updateActive = () => {
+      const firstPageThreshold = Math.max(420, window.innerHeight * 0.85);
+      setHiddenOnScroll(window.scrollY > firstPageThreshold);
+
       const doc = document.documentElement;
       const atBottom =
         window.scrollY > 0 &&
@@ -182,11 +186,17 @@ export function SiteHeader() {
     }, 3000);
   };
 
+  const isHidden = hiddenOnScroll && !sheetOpen && !popoverOpen && !cvOpen;
+
   return (
     <header
-      className="mast sticky top-0 z-40"
+      className={cn(
+        "mast sticky top-0 z-40 mx-auto w-[min(100%-(var(--container-gutter)*2),var(--container-max))] border-b border-border/70 transition-[transform,opacity] duration-200 ease-out",
+        "sm:top-3 sm:rounded-full sm:border sm:border-border/80 sm:px-5 sm:shadow-sm",
+        isHidden && "pointer-events-none -translate-y-[140%] opacity-0"
+      )}
     >
-      <div className="site-header">
+      <div className="site-header w-full!">
         {/* Brand */}
         <a
           href="#top"

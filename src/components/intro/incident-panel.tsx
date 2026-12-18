@@ -1,18 +1,34 @@
 "use client";
 
-import { motion, type MotionValue } from "motion/react";
+import { useState, type ReactNode } from "react";
+import {
+  motion,
+  useMotionTemplate,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
 import { cn } from "@/lib/utils";
 import { useCardTravel } from "./card-travel";
 import type { Incident } from "./sequence";
 import styles from "./player.module.css";
 
-export function IncidentCard({ incident }: { incident: Incident }) {
+function IncidentCardContent({
+  incident,
+  focusableRows = false,
+  sheen,
+}: {
+  incident: Incident;
+  focusableRows?: boolean | undefined;
+  sheen?: ReactNode | undefined;
+}) {
   const rows = [...incident.signals, incident.response];
+  const [selectedRow, setSelectedRow] = useState<number | null>(null);
 
   return (
-    <div className={styles.incidentPanel}>
+    <>
       <div className={styles.incidentPanelBacking} aria-hidden="true" />
       <article className={styles.incidentPanelFace}>
+        {sheen}
         <p className={styles.incidentPanelMeta}>
           {incident.category} / {incident.date}
         </p>
@@ -21,6 +37,39 @@ export function IncidentCard({ incident }: { incident: Incident }) {
           {rows.map((row, index) => {
             const recovery = index === incident.signals.length;
             const status = incident.statuses[index] ?? "";
+            const isSelected = selectedRow === index;
+            const rowContent = (
+              <>
+                <span className={styles.incidentPanelMark} aria-hidden="true">
+                  {recovery ? "✓" : "!"}
+                </span>
+                <span>{row}</span>
+                <span className={styles.incidentPanelStatus}>{status}</span>
+              </>
+            );
+
+            if (focusableRows) {
+              return (
+                <li key={row} className={styles.incidentPanelRowItem}>
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    className={cn(
+                      styles.incidentPanelRow,
+                      styles.incidentPanelRowButton,
+                      recovery && styles.incidentPanelRecovery,
+                      isSelected && styles.incidentPanelRowSelected,
+                    )}
+                    onClick={() => {
+                      setSelectedRow((prev) => (prev === index ? null : index));
+                    }}
+                  >
+                    {rowContent}
+                  </button>
+                </li>
+              );
+            }
+
             return (
               <li
                 key={row}
@@ -29,16 +78,26 @@ export function IncidentCard({ incident }: { incident: Incident }) {
                   recovery && styles.incidentPanelRecovery,
                 )}
               >
-                <span className={styles.incidentPanelMark} aria-hidden="true">
-                  {recovery ? "✓" : "!"}
-                </span>
-                <span>{row}</span>
-                <span className={styles.incidentPanelStatus}>{status}</span>
+                {rowContent}
               </li>
             );
           })}
         </ul>
       </article>
+    </>
+  );
+}
+
+export function IncidentCard({
+  incident,
+  focusableRows = false,
+}: {
+  incident: Incident;
+  focusableRows?: boolean | undefined;
+}) {
+  return (
+    <div className={styles.incidentPanel}>
+      <IncidentCardContent incident={incident} focusableRows={focusableRows} />
     </div>
   );
 }
@@ -50,6 +109,8 @@ export function IncidentPanel({
   end,
   exitEnd,
   time,
+  pointerX,
+  pointerY,
 }: {
   incident: Incident;
   enterStart: number;
@@ -57,12 +118,39 @@ export function IncidentPanel({
   end: number;
   exitEnd: number;
   time: MotionValue<number>;
+  pointerX: MotionValue<number>;
+  pointerY: MotionValue<number>;
 }) {
   const travel = useCardTravel(time, enterStart, start, end, exitEnd);
+  const pointerEvents = useTransform(travel.opacity, (value) =>
+    value > 0.5 ? "auto" : "none",
+  );
+  const rotateX = useTransform(pointerY, [-1, 1], [5, -5]);
+  const rotateY = useTransform(pointerX, [-1, 1], [-6, 6]);
+  const sheenX = useTransform(pointerX, [-1, 1], [15, 85]);
+  const sheenY = useTransform(pointerY, [-1, 1], [15, 85]);
+  const sheenBackground = useMotionTemplate`radial-gradient(circle at ${sheenX}% ${sheenY}%, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0) 58%)`;
 
   return (
-    <motion.div className={styles.incidentPanelPosition} style={travel}>
-      <IncidentCard incident={incident} />
+    <motion.div
+      className={styles.incidentPanelPosition}
+      style={{ ...travel, pointerEvents }}
+    >
+      <motion.div
+        className={styles.incidentPanel}
+        style={{ rotateX, rotateY }}
+      >
+        <IncidentCardContent
+          incident={incident}
+          sheen={
+            <motion.div
+              className={styles.incidentPanelSheen}
+              aria-hidden="true"
+              style={{ background: sheenBackground }}
+            />
+          }
+        />
+      </motion.div>
     </motion.div>
   );
 }

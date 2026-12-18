@@ -154,9 +154,15 @@ function DiagramFrame({
         </span>
       </span>
 
-      <span className="relative z-10 block aspect-[16/10] w-full overflow-hidden rounded-lg border border-border bg-surface-elevated/85">
+      <span
+        className={cn(
+          "relative z-10 block w-full overflow-hidden rounded-lg border border-border bg-surface-elevated/85",
+          "aspect-[16/10] max-h-[260px] sm:aspect-[16/9]"
+        )}
+      >
         <svg
           viewBox={SVG_VIEWBOX}
+          preserveAspectRatio="xMidYMid meet"
           className="pointer-events-none block h-full w-full"
           {...(interactive
             ? { role: "img", "aria-label": svgLabel }
@@ -192,7 +198,7 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
 
   const activeLayerCenterY = LAYER_Y[activeId] + 22;
   const isBlocked = activeSpec.isFlagged;
-  const connectorPath = `M 142 ${String(activeLayerCenterY)} L 166 ${String(activeLayerCenterY)} L 166 110 L 182 110`;
+  const connectorPath = `M 135 ${String(activeLayerCenterY)} L 156 ${String(activeLayerCenterY)} L 156 110 L 170 110`;
 
   const frame = (
     <DiagramFrame
@@ -210,9 +216,9 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
 
       {/* Cutaway Container Image Shell */}
       <rect
-        x={10}
+        x={8}
         y={12}
-        width={136}
+        width={134}
         height={196}
         rx={10}
         fill="var(--surface-subtle)"
@@ -221,9 +227,9 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
         strokeDasharray="4 3"
       />
       <text
-        x={20}
-        y={32}
-        fontSize={14.5}
+        x={18}
+        y={31}
+        fontSize={12.5}
         className="fill-muted-foreground font-mono font-semibold"
       >
         Image layers
@@ -239,7 +245,7 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
             transition={illustrationTransition}
           >
             <rect
-              x={18}
+              x={15}
               y={y}
               width={120}
               height={44}
@@ -249,17 +255,17 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
               strokeWidth={isActive ? 1.8 : 1}
             />
             <text
-              x={26}
-              y={y + 20}
-              fontSize={14.5}
+              x={23}
+              y={y + 18}
+              fontSize={13}
               className="fill-foreground font-semibold"
             >
               {layer.label}
             </text>
             <text
-              x={26}
-              y={y + 37}
-              fontSize={14}
+              x={23}
+              y={y + 34}
+              fontSize={11.5}
               className={
                 isActive
                   ? "fill-accent-foreground font-mono font-semibold"
@@ -288,9 +294,9 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
 
       {/* Scanner Node */}
       <rect
-        x={184}
+        x={172}
         y={66}
-        width={80}
+        width={76}
         height={88}
         rx={9}
         fill="var(--surface-elevated)"
@@ -298,35 +304,35 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
         strokeWidth={1.3}
       />
       <ShieldCheck
-        x={216}
-        y={75}
+        x={202}
+        y={76}
         width={16}
         height={16}
         className="text-accent-foreground"
       />
       <text
-        x={224}
+        x={210}
         y={109}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         Trivy /
       </text>
       <text
-        x={224}
-        y={127}
+        x={210}
+        y={125}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         Gitleaks
       </text>
       <text
-        x={224}
-        y={145}
+        x={210}
+        y={142}
         textAnchor="middle"
-        fontSize={14}
+        fontSize={11.5}
         className="fill-muted-foreground font-mono"
       >
         Gate
@@ -334,9 +340,9 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
 
       {/* Scanner -> Publish Path */}
       <line
-        x1={264}
+        x1={248}
         y1={110}
-        x2={278}
+        x2={266}
         y2={110}
         stroke={isBlocked ? "var(--primary)" : "currentColor"}
         strokeWidth={2}
@@ -354,9 +360,9 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
         transition={illustrationTransition}
       >
         <rect
-          x={280}
+          x={268}
           y={72}
-          width={62}
+          width={76}
           height={76}
           rx={9}
           fill={isBlocked ? "var(--accent)" : "var(--surface-elevated)"}
@@ -366,7 +372,7 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
         />
         {isBlocked ? (
           <Lock
-            x={303}
+            x={298}
             y={82}
             width={16}
             height={16}
@@ -374,7 +380,7 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
           />
         ) : (
           <ShieldCheck
-            x={303}
+            x={298}
             y={82}
             width={16}
             height={16}
@@ -382,19 +388,19 @@ export function ReleaseSecurityVisual({ interactive = false }: VisualProps) {
           />
         )}
         <text
-          x={311}
-          y={116}
+          x={306}
+          y={114}
           textAnchor="middle"
-          fontSize={14.5}
+          fontSize={13}
           className="fill-foreground font-semibold"
         >
           Publish
         </text>
         <text
-          x={311}
-          y={136}
+          x={306}
+          y={134}
           textAnchor="middle"
-          fontSize={14}
+          fontSize={11.5}
           className={
             isBlocked
               ? "fill-accent-foreground font-mono font-semibold"
@@ -518,9 +524,9 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
         strokeDasharray="5 3"
       />
       <text
-        x={22}
-        y={32}
-        fontSize={14.5}
+        x={20}
+        y={31}
+        fontSize={12.5}
         className="fill-muted-foreground font-mono font-semibold"
       >
         VPC boundary
@@ -539,27 +545,27 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
       />
       <text
         x={63}
-        y={104}
+        y={102}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         {isServiceRole ? "Service" : "Operator"}
       </text>
       <text
         x={63}
-        y={123}
+        y={118}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         role
       </text>
       <text
         x={63}
-        y={140}
+        y={137}
         textAnchor="middle"
-        fontSize={14}
+        fontSize={11.5}
         className="fill-accent-foreground font-mono font-semibold"
       >
         Identity
@@ -596,27 +602,27 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
       />
       <text
         x={176}
-        y={102}
+        y={101}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         IAM
       </text>
       <text
         x={176}
-        y={120}
+        y={118}
         textAnchor="middle"
-        fontSize={14.5}
+        fontSize={13}
         className="fill-foreground font-semibold"
       >
         Boundary
       </text>
       <text
         x={176}
-        y={146}
+        y={144}
         textAnchor="middle"
-        fontSize={14}
+        fontSize={11.5}
         className="fill-[#166534] font-mono font-semibold dark:fill-[#4ade80]"
       >
         Least-priv
@@ -624,7 +630,7 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
 
       {/* IAM Boundary -> Compute (EC2) */}
       <motion.path
-        d="M 222 92 L 234 92 L 234 66 L 246 66"
+        d="M 222 92 L 233 92 L 233 66 L 244 66"
         fill="none"
         stroke="var(--primary)"
         strokeWidth={2.2}
@@ -637,7 +643,7 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
 
       {/* IAM Boundary -> Storage (S3) */}
       <motion.path
-        d="M 222 132 L 234 132 L 234 160 L 246 160"
+        d="M 222 132 L 233 132 L 233 158 L 244 158"
         fill="none"
         stroke={isServiceRole ? "var(--primary)" : "var(--border-strong)"}
         strokeWidth={isServiceRole ? 2.2 : 1.4}
@@ -654,9 +660,9 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
       {/* Compute (EC2) Node */}
       <motion.g animate={{ opacity: 1 }} transition={illustrationTransition}>
         <rect
-          x={248}
+          x={246}
           y={30}
-          width={84}
+          width={88}
           height={72}
           rx={9}
           fill="var(--accent)"
@@ -665,27 +671,27 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
         />
         <text
           x={290}
-          y={55}
+          y={54}
           textAnchor="middle"
-          fontSize={14.5}
+          fontSize={13}
           className="fill-foreground font-semibold"
         >
           Compute
         </text>
         <text
           x={290}
-          y={73}
+          y={70}
           textAnchor="middle"
-          fontSize={14.5}
+          fontSize={13}
           className="fill-foreground font-semibold"
         >
           (EC2)
         </text>
         <text
           x={290}
-          y={92}
+          y={90}
           textAnchor="middle"
-          fontSize={14}
+          fontSize={11.5}
           className="fill-accent-foreground font-mono font-semibold"
         >
           {isServiceRole ? "Workload" : "Scoped"}
@@ -698,9 +704,9 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
         transition={illustrationTransition}
       >
         <rect
-          x={248}
+          x={246}
           y={122}
-          width={84}
+          width={88}
           height={72}
           rx={9}
           fill={isServiceRole ? "var(--accent)" : "var(--surface-elevated)"}
@@ -709,27 +715,27 @@ export function AwsBoundaryVisual({ interactive = false }: VisualProps) {
         />
         <text
           x={290}
-          y={147}
+          y={146}
           textAnchor="middle"
-          fontSize={14.5}
+          fontSize={13}
           className="fill-foreground font-semibold"
         >
           Storage
         </text>
         <text
           x={290}
-          y={165}
+          y={162}
           textAnchor="middle"
-          fontSize={14.5}
+          fontSize={13}
           className="fill-foreground font-semibold"
         >
           (S3)
         </text>
         <text
           x={290}
-          y={184}
+          y={182}
           textAnchor="middle"
-          fontSize={14}
+          fontSize={11.5}
           className={
             isServiceRole
               ? "fill-accent-foreground font-mono font-semibold"
@@ -900,43 +906,43 @@ export function NetworkRoutingVisual({ interactive = false }: VisualProps) {
 
             {isFault ? (
               <AlertTriangle
-                x={coords.x + 12}
-                y={coords.y + 13}
-                width={15}
-                height={15}
+                x={coords.x + 11}
+                y={coords.y + 12}
+                width={14}
+                height={14}
                 className="text-accent-foreground"
               />
             ) : isHealthy ? (
               <ShieldCheck
-                x={coords.x + 12}
-                y={coords.y + 13}
-                width={15}
-                height={15}
+                x={coords.x + 11}
+                y={coords.y + 12}
+                width={14}
+                height={14}
                 className="text-[#166534] dark:text-[#4ade80]"
               />
             ) : (
               <Lock
-                x={coords.x + 12}
-                y={coords.y + 13}
-                width={15}
-                height={15}
+                x={coords.x + 11}
+                y={coords.y + 12}
+                width={14}
+                height={14}
                 className="text-muted-foreground"
               />
             )}
 
             <text
-              x={coords.x + 33}
-              y={coords.y + 26}
-              fontSize={14.5}
+              x={coords.x + 30}
+              y={coords.y + 24}
+              fontSize={13}
               className="fill-foreground font-semibold"
             >
               {hop.nodeLabel}
             </text>
 
             <text
-              x={coords.x + 12}
-              y={coords.y + 52}
-              fontSize={14}
+              x={coords.x + 11}
+              y={coords.y + 46}
+              fontSize={11.5}
               className={
                 isFault || isSelected
                   ? "fill-accent-foreground font-mono font-semibold"
@@ -945,10 +951,19 @@ export function NetworkRoutingVisual({ interactive = false }: VisualProps) {
                     : "fill-muted-foreground font-mono"
               }
             >
-              {isSelected && !isFault
-                ? `${hop.statusBadge} · Inspecting`
-                : hop.statusBadge}
+              {hop.statusBadge}
             </text>
+
+            {isSelected && !isFault && (
+              <text
+                x={coords.x + 11}
+                y={coords.y + 62}
+                fontSize={10.5}
+                className="fill-accent-foreground font-mono font-semibold"
+              >
+                Inspecting
+              </text>
+            )}
           </motion.g>
         );
       })}
